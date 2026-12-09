@@ -7,6 +7,7 @@ const reporte = require('../reporte');
 
 const DETALLES = { BILLETERA: ['PLIN', 'YAPE', 'AGORA'], TARJETA: ['CREDITO', 'DEBITO'] };
 const NOMBRES = { PLIN: 'Plin', YAPE: 'Yape', AGORA: 'Agora', CREDITO: 'Tarjeta de crédito', DEBITO: 'Tarjeta de débito' };
+const PAGABLES = ['Proveedores', 'Servicios'];
 const ALIAS = /^[\p{L}\p{N}][\p{L}\p{N} .\-]{1,38}[\p{L}\p{N}]$/u;
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -85,7 +86,7 @@ async function pagarDirecto({ params, body, usuario, headers }) {
   const [p] = await query(`SELECT p.id, 'PAG-' || lpad(p.id::text, 4, '0') AS codigo, p.estado, p.congelado, p.concepto, p.monto::float8 AS monto, c.nombre AS categoria
     FROM pagos p JOIN categorias c ON c.id = p.categoria_id WHERE p.id = $1`, [params.id]);
   if (!p) return err(404, 'Pago no encontrado');
-  if (p.categoria !== 'Proveedores') return err(409, 'Solo las deudas de proveedores se pueden pagar desde el sistema.');
+  if (!PAGABLES.includes(p.categoria)) return err(409, 'Solo las deudas de proveedores y servicios se pueden pagar desde el sistema.');
   if (p.estado !== 'PENDIENTE') return err(409, 'Esta deuda ya está pagada.');
   if (p.congelado) return err(409, 'Este pago está congelado por el gerente. No se puede pagar hasta que lo descongele.');
   const [medio] = await query('SELECT id, tipo, detalle, alias FROM medios_pago WHERE id = $1 AND activo', [medioId]);

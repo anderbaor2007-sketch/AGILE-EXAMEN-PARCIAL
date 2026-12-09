@@ -454,7 +454,7 @@ const etiquetaEstado = (p) => chipEstado(p) + motivoCong(p);
 const btnVer = (id) => `<button class="btn btn-claro btn-sm" data-ver="${id}">Ver detalles</button>`;
 function botonesPago(p) {
   if (p.congelado) return `<div class="acc-col"><span class="nota-cong">❄ Congelado por el gerente</span>${btnVer(p.id)}</div>`;
-  if (p.estado === 'PENDIENTE' && p.categoria === 'Proveedores') return `<div class="acc-col"><button class="btn btn-primario btn-sm" data-directo="${p.id}">Pagar ahora</button><button class="btn btn-claro btn-sm" data-pagar="${p.id}">Con voucher</button>${btnVer(p.id)}</div>`;
+  if (p.estado === 'PENDIENTE' && (p.categoria === 'Proveedores' || p.categoria === 'Servicios')) return `<div class="acc-col"><button class="btn btn-primario btn-sm" data-directo="${p.id}">Pagar ahora</button><button class="btn btn-claro btn-sm" data-pagar="${p.id}">Con voucher</button>${btnVer(p.id)}</div>`;
   if (p.estado === 'PENDIENTE') return `<div class="acc-col"><button class="btn btn-primario btn-sm" data-pagar="${p.id}">Registrar pago</button>${btnVer(p.id)}</div>`;
   return `<div class="acc-col"><button class="btn btn-claro btn-sm" data-cambiar="${p.id}">Cambiar evidencia</button><small>Cambios: ${p.intentos_usados}/3</small>${btnVer(p.id)}</div>`;
 }

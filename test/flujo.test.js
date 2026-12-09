@@ -621,7 +621,7 @@ test('Req 2: pago directo de proveedores con medios configurados por el administ
   assert.equal(lista.medios.length, 2); assert.ok(lista.medios.every((m) => m.activo && !JSON.stringify(m).includes('987654321')));
 
   const prov = await insertar('R2 proveedor', 2, 250, mas(5));
-  const serv = await insertar('R2 servicio', 1, 90, mas(5));
+  const serv = await insertar('R2 impuesto', 3, 90, mas(5));
   const url = (id) => `/api/pagos/${id}/pagar-directo`;
   assert.equal((await pedir(asistente, 'GET', '/api/medios-pago')).json.pasarela, false);
   assert.equal((await pedir(asistente, 'POST', url(prov), { medio_id: yape.json.id })).status, 503);
@@ -705,6 +705,10 @@ test('Req 2: pago directo de proveedores con medios configurados por el administ
     aprobado(115, d1.json.referencia, 75);
     assert.equal((await pedir(asistente, 'POST', url(doble), { medio_id: yape.json.id })).status, 409);
     assert.equal((await estadoPago(doble)).transaccion_id, 'MP-115');
+
+    const agua = await insertar('R2 agua', 1, 35, mas(9));
+    assert.equal((await pedir(asistente, 'POST', url(agua), { medio_id: yape.json.id })).status, 200);
+    assert.equal(mp.preferencias[mp.preferencias.length - 1].items[0].unit_price, 35);
 
     mp.cerrar();
     const caido = await insertar('R2 proveedor 4', 2, 20, mas(8));

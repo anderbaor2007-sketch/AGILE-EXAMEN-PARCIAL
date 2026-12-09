@@ -1,5 +1,5 @@
 const TIPOS = ['credit_card', 'debit_card', 'ticket', 'atm', 'bank_transfer', 'digital_wallet', 'digital_currency', 'account_money', 'prepaid_card'];
-const PERMITIDOS = { BILLETERA: ['account_money', 'digital_wallet', 'bank_transfer'], CREDITO: ['credit_card'], DEBITO: ['debit_card'] };
+const PERMITIDOS = { BILLETERA: ['bank_transfer', 'digital_wallet', 'digital_currency', 'account_money'], CREDITO: ['credit_card'], DEBITO: ['debit_card'] };
 
 const configurada = () => Boolean(process.env.MP_ACCESS_TOKEN);
 
