@@ -708,10 +708,11 @@ $('pagar-confirmar').onclick = async () => {
 async function abrirDirecto(p) {
   let d;
   try { d = await api('/api/medios-pago'); } catch (e) { if (!e.sesion) aviso('Pagar desde el sistema', 'No fue posible consultar los medios de pago.'); return; }
+  if (!d.pasarela) return aviso('Pagar desde el sistema', 'Mercado Pago aún no está configurado en el sistema. Mientras tanto puedes registrar el pago con voucher.');
   if (!d.medios.length) return aviso('Pagar desde el sistema', 'El administrador aún no configuró medios de pago (billetera digital o tarjeta). Mientras tanto puedes registrar el pago con voucher.');
   pagoActual = p; $('directo-datos').innerHTML = datosPago(p);
-  $('directo-medio').innerHTML = '<option value="">Selecciona…</option>' + d.medios.map((m) => `<option value="${m.id}">${esc(m.texto)} (${esc(m.referencia)})</option>`).join('');
-  $('directo-nota').textContent = d.simulada ? 'Modo simulado: la pasarela de pago todavía no está conectada, por lo que no se realiza ningún cargo real.' : 'Se cobrará el monto indicado con el medio elegido y la deuda quedará pagada.';
+  $('directo-medio').innerHTML = '<option value="">Selecciona…</option>' + d.medios.map((m) => `<option value="${m.id}">${esc(m.texto)}</option>`).join('');
+  $('directo-nota').textContent = 'Te llevaremos a Mercado Pago para completar el pago. Al terminar volverás aquí y la deuda quedará pagada.';
   $('err-directo-medio').textContent = ''; $('directo-error').textContent = ''; $('dlg-directo').showModal(); animarContadores($('directo-datos'));
 }
 $('directo-medio').onchange = () => ($('err-directo-medio').textContent = '');
@@ -721,12 +722,24 @@ $('directo-confirmar').onclick = async () => {
   const b = $('directo-confirmar'); b.disabled = true; $('directo-error').textContent = ''; $('err-directo-medio').textContent = '';
   try {
     const r = await enviarJson(`/api/pagos/${pagoActual.id}/pagar-directo`, 'POST', { medio_id: Number(medio) });
-    $('dlg-directo').close();
-    aviso('Pago realizado', `La deuda «${r.concepto}» (${r.codigo}) se pagó por ${soles(r.monto)}.\nMedio: ${r.medio}\nFecha y hora: ${fmtFecha(r.fecha_pago)} ${r.hora_pago}\nN.º de operación: ${r.transaccion}${r.simulada ? '\n(Pago simulado: no se realizó ningún cargo real)' : ''}`);
-    await refrescar();
-  } catch (e) { if (!e.sesion) $('directo-error').textContent = e.red || !e.status || e.status >= 500 ? 'La operación no se completó. La deuda sigue pendiente.' : e.message; }
-  finally { b.disabled = false; }
+    location.href = r.url;
+  } catch (e) { b.disabled = false; if (!e.sesion) $('directo-error').textContent = e.red || !e.status || e.status >= 500 ? 'La operación no se completó. La deuda sigue pendiente.' : e.message; }
 };
+
+async function retornoMp() {
+  const q = new URLSearchParams(location.search);
+  const referencia = q.get('external_reference');
+  if (!q.get('mp') || !referencia) return;
+  history.replaceState(null, '', location.pathname);
+  if (!usuario || usuario.rol !== 'ASISTENTE') return;
+  try {
+    const r = await enviarJson('/api/pagos/confirmar-mp', 'POST', { referencia });
+    if (r.estado === 'PAGADO') aviso('Pago realizado', `La deuda «${r.concepto}» (${r.codigo}) se pagó por ${soles(r.monto)}.\nN.º de operación: ${r.transaccion}${r.fecha_pago ? `\nFecha y hora: ${fmtFecha(r.fecha_pago)} ${r.hora_pago}` : ''}`);
+    else if (r.estado === 'RECHAZADO') aviso('Pago rechazado', `Mercado Pago no aprobó el pago de «${r.concepto}» (${r.codigo}). La deuda sigue pendiente y puedes intentarlo de nuevo.`);
+    else aviso('Pago en proceso', `Mercado Pago aún no confirma el pago de «${r.concepto}» (${r.codigo}). La deuda quedará pagada apenas se apruebe.`);
+    await refrescar();
+  } catch (e) { if (!e.sesion) aviso('Pago', e.message || 'No fue posible confirmar el pago.'); }
+}
 
 // ---------- HU-07: cambiar evidencia ----------
 function abrirCambiar(p) {
@@ -760,4 +773,4 @@ $('cambiar-confirmar').onclick = async () => {
   finally { b.disabled = false; }
 };
 
-iniciar();
+iniciar().then(retornoMp);

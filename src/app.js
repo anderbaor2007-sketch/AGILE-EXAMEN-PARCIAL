@@ -29,6 +29,7 @@ const RUTAS = [
   ['POST', /^\/api\/medios-pago\/(?<id>\d+)\/activar$/,    'GERENTE',   g.activarMedio],
   ['POST', /^\/api\/medios-pago\/(?<id>\d+)\/desactivar$/, 'GERENTE',   g.desactivarMedio],
   ['POST', /^\/api\/pagos\/(?<id>\d+)\/pagar-directo$/,    'ASISTENTE', g.pagarDirecto],
+  ['POST', /^\/api\/pagos\/confirmar-mp$/,                'ASISTENTE', g.confirmarPagoMp],
   ['GET',  /^\/api\/graficos\/anual$/,               'GERENTE',   g.graficoAnual],
   ['GET',  /^\/api\/graficos\/mes$/,                 'GERENTE',   g.graficoMes],
   ['POST', /^\/api\/reportes\/mensual$/,             'GERENTE',   g.enviarReporte],
@@ -90,6 +91,13 @@ async function manejar(req, res) {
     return responder(res, 200, r.usuario, { 'Set-Cookie': `token=${encodeURIComponent(r.token)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=28800` });
   }
   if (req.method === 'POST' && url.pathname === '/api/logout') return responder(res, 200, { ok: true }, { 'Set-Cookie': 'token=; HttpOnly; Path=/; Max-Age=0' });
+
+  if (req.method === 'POST' && url.pathname === '/api/mercadopago/webhook') {
+    let b = {};
+    try { b = JSON.parse((await leerCuerpo(req, 100_000)).toString() || '{}'); } catch {}
+    const r = await g.webhookMp({ query: url.searchParams, body: b });
+    return responder(res, r.status, r.json);
+  }
 
   const usuario = await auth.usuarioDe(req);
   if (!usuario) return responder(res, 401, { error: 'Inicia sesión' });
