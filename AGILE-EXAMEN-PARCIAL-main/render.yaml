@@ -18,3 +18,11 @@ services:
         sync: false
       - key: NODE_VERSION
         value: 22
+      - key: REPORTE_CORREO      # correo que recibe el reporte mensual en PDF
+        sync: false
+      - key: RESEND_API_KEY      # clave de la API de Resend para enviar el correo
+        sync: false
+      - key: CORREO_REMITENTE
+        sync: false
+      - key: HORA_AVISO          # hora de Lima desde la que se envía el aviso de deudas que vencen hoy
+        value: "08:00"

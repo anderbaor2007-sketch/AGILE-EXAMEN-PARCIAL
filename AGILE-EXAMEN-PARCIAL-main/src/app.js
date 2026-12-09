@@ -4,9 +4,10 @@ const fs = require('fs');
 const path = require('path');
 const auth = require('./auth');
 const h = require('./handlers/pagos');
+const g = require('./handlers/gestion');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
 // [método, patrón, rol requerido (null = cualquier sesión), handler]
 const RUTAS = [
@@ -23,6 +24,18 @@ const RUTAS = [
   ['PUT',  /^\/api\/pagos\/(?<id>\d+)\/evidencia$/,   'ASISTENTE', h.cambiarEvidencia], // HU-07
   ['GET',  /^\/api\/pagos\/(?<id>\d+)\/evidencias$/,  'GERENTE',   h.infoEvidencias],   // HU-03
   ['GET',  /^\/api\/evidencias\/(?<id>\d+)$/,         'GERENTE',   h.verArchivo],       // HU-03 (ver/descargar)
+  ['GET',  /^\/api\/medios-pago$/,                    null,        g.listarMedios],
+  ['POST', /^\/api\/medios-pago$/,                    'GERENTE',   g.crearMedio],
+  ['POST', /^\/api\/medios-pago\/(?<id>\d+)\/activar$/,    'GERENTE',   g.activarMedio],
+  ['POST', /^\/api\/medios-pago\/(?<id>\d+)\/desactivar$/, 'GERENTE',   g.desactivarMedio],
+  ['POST', /^\/api\/pagos\/(?<id>\d+)\/pagar-directo$/,    'ASISTENTE', g.pagarDirecto],
+  ['GET',  /^\/api\/graficos\/anual$/,               'GERENTE',   g.graficoAnual],
+  ['GET',  /^\/api\/graficos\/mes$/,                 'GERENTE',   g.graficoMes],
+  ['POST', /^\/api\/reportes\/mensual$/,             'GERENTE',   g.enviarReporte],
+  ['GET',  /^\/api\/reportes\/mensual\.pdf$/,        'GERENTE',   g.descargarReporte],
+  ['GET',  /^\/api\/avisos\/clave$/,                 null,        g.claveAvisos],
+  ['POST', /^\/api\/avisos\/suscribir$/,             null,        g.suscribirAvisos],
+  ['POST', /^\/api\/avisos\/baja$/,                  null,        g.quitarAvisos],
 ];
 
 function leerCuerpo(req, max) {

@@ -120,11 +120,12 @@ async function iniciar(recienIngresado = false, yaAutenticado = null) {
   if (usuario.rol === 'GERENTE') {                       // HU-02: pantalla principal del gerente
     $('vista-gerente').hidden = false; $('vista-asist').hidden = true;
     $('g-usuario').textContent = usuario.nombre; $('g-avatar').textContent = usuario.nombre[0].toUpperCase();
+    prepararAvisos();
     return cargarPanel();
   }
   $('vista-asist').hidden = false; $('vista-gerente').hidden = true;   // HU-04: pantalla principal del asistente
   $('usuario').textContent = `${usuario.nombre} (asistente)`;
-  cambiarVista('mes'); mes = null;
+  cambiarVista('mes'); mes = null; prepararAvisos();
   const [, , datosVencer] = await Promise.all([
     cargarMes(),
     api('/api/pagos/categorias').then((c) => { categoriasLista = c; $('sel-cat').innerHTML = '<option value="">Selecciona…</option>' + c.map((x) => `<option value="${x.id}">${x.nombre}</option>`).join(''); }).catch(() => {}),
@@ -188,15 +189,14 @@ async function cargarPanel() {
   const hh = new Date().toLocaleTimeString('es-PE', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
   $('g-sub').textContent = `${nombreMes(d.mes)} · datos al ${fmtFecha(d.hoy)} ${hh}`;
   const r = d.resumen;
-  $('g-resumen').innerHTML = tarjetaKpi('solido', '✔', 'Pagados', r.pagados.n, r.pagados.monto) + tarjetaKpi('', '⏳', 'Pendientes', r.pendientes.n, r.pendientes.monto)
-    + tarjetaKpi('', '⚠', 'Atrasados', r.atrasados.n, r.atrasados.monto) + tarjetaKpi('hielo', '❄', 'Congelados', r.congelados.n, r.congelados.monto) + tarjetaKpi('', '◷', 'Pagos de hoy', d.hoy_lista.length, d.hoy_lista.reduce((s, p) => s + p.monto, 0));
+  $('g-resumen').innerHTML = tarjetaKpi('solido', '⏳', 'Pendientes', r.pendientes.n, r.pendientes.monto) + tarjetaKpi('', '⚠', 'Atrasados', r.atrasados.n, r.atrasados.monto)
+    + tarjetaKpi('hielo', '❄', 'Congelados', r.congelados.n, r.congelados.monto) + tarjetaKpi('', '◷', 'Vencen hoy', d.hoy_lista.length, d.hoy_lista.reduce((t, p) => t + p.monto, 0));
   animarContadores($('g-resumen')); panelDatos = d;
-  $('g-vacio').hidden = d.hay_pagos;                        // «no hay pagos registrados para este mes»
+  $('g-vacio').hidden = d.hay_pagos;
 
   // Tablas
   const tabla = (idf, idv, filas, html) => { $(idf).innerHTML = filas.map(html).join(''); $(idv).hidden = filas.length > 0; };
   tabla('g-hoy-f', 'g-hoy-v', d.hoy_lista, (p) => `<tr class="${claseFila(p)}"><td class="cod">${p.codigo}</td><td><b>${esc(p.concepto)}</b></td><td>${esc(p.entidad)}</td><td class="monto">${celdaMonto(p)}</td><td>${chipEstado(p)}${motivoCong(p)}</td><td><div class="acc-col">${btnCong(p)}${btnVer(p.id)}</div></td></tr>`);
-  tabla('g-pagado-f', 'g-pagado-v', d.pagados, (p) => `<tr><td class="cod">${p.codigo}</td><td><b>${esc(p.concepto)}</b></td><td>${esc(p.entidad)}</td><td><span class="cat">${esc(p.categoria)}</span></td><td class="monto">${celdaMonto(p)}</td><td>${fmtFecha(p.fecha_pago)} ${esc(p.hora_pago || '')}</td><td>${esc(p.metodo_texto || '—')}</td><td><div class="acc-col"><button class="btn btn-claro btn-sm" data-evid="${p.id}">Ver evidencia</button>${btnVer(p.id)}</div></td></tr>`);
   const filaPend = (p) => `<tr class="${claseFila(p)}"><td class="cod">${p.codigo}</td><td><b>${esc(p.concepto)}</b></td><td>${esc(p.entidad)}</td><td class="monto">${celdaMonto(p)}</td><td>${fmtFecha(p.fecha_vencimiento)}</td><td>${chipEstado(p)}${motivoCong(p)}</td><td><div class="acc-col">${btnCong(p)}${btnVer(p.id)}</div></td></tr>`;
   tabla('g-pend-f', 'g-pend-v', d.pendientes.filter((p) => !p.congelado), filaPend);
   tabla('g-cong-f', 'g-cong-v', d.pendientes.filter((p) => p.congelado), filaPend);
@@ -204,6 +204,8 @@ async function cargarPanel() {
   document.querySelectorAll('[data-evid]').forEach((b) => (b.onclick = () => abrirEvidencia(b.dataset.evid)));
   document.querySelectorAll('#vista-gerente [data-cong]').forEach((b) => (b.onclick = () => abrirCongelar([...d.hoy_lista, ...d.pendientes].find((x) => String(x.id) === b.dataset.cong))));
   document.querySelectorAll('#vista-gerente [data-ver]').forEach((b) => (b.onclick = () => abrirDetalle(b.dataset.ver)));
+  cargarGrafico();
+  cargarMedios();
 }
 $('g-actualizar').onclick = async () => { const b = $('g-actualizar'); b.disabled = true; await cargarPanel(); b.disabled = false; };
 // Menú lateral desplegable en pantallas chicas
@@ -292,6 +294,153 @@ async function abrirEvidencia(pagoId) {
 }
 $('evid-cerrar').onclick = () => { $('dlg-evid').close(); $('evid-cuerpo').innerHTML = ''; };
 
+
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const etiquetaCorta = (m) => `${MESES_CORTOS[Number(m.slice(5)) - 1]} ${m.slice(2, 4)}`;
+const compacto = (n) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)} M` : n >= 1000 ? `${+(n / 1000).toFixed(1)} mil` : String(n));
+const techo = (max) => { if (max <= 0) return 100; const e = 10 ** Math.floor(Math.log10(max)); const f = max / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e; };
+let grMes = null;
+
+function pintarGrafico(d) {
+  const W = 900, H = 330, L = 64, R = 12, T = 22, B = 46;
+  const max = techo(Math.max(...d.meses.map((m) => m.total)));
+  const y = (v) => T + (H - T - B) * (1 - v / max);
+  const paso = (W - L - R) / d.meses.length; const ancho = Math.min(46, paso * 0.62);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Total de deudas por mes, último año">`;
+  for (let i = 0; i <= 4; i++) { const v = (max / 4) * i; svg += `<line class="gr-eje" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="gr-txt" x="${L - 8}" y="${y(v) + 4}" text-anchor="end">S/ ${compacto(v)}</text>`; }
+  d.meses.forEach((m, i) => {
+    const x = L + paso * i + (paso - ancho) / 2; const cx = x + ancho / 2;
+    const hPag = y(0) - y(m.pagado); const hPen = y(0) - y(m.pendiente);
+    svg += `<g class="gr-mes" tabindex="0" role="button" data-mes="${m.mes}" aria-label="${nombreMes(m.mes)}: ${soles(m.total)}. Ver detalle"><rect class="hit" x="${L + paso * i}" y="${T}" width="${paso}" height="${H - T - B}" rx="8"/>`
+      + (m.pagado > 0 ? `<rect class="gr-barra gr-pag" x="${x}" y="${y(0) - hPag}" width="${ancho}" height="${hPag}" rx="3" style="animation-delay:${i * 40}ms"/>` : '')
+      + (m.pendiente > 0 ? `<rect class="gr-barra gr-pen" x="${x}" y="${y(0) - hPag - hPen}" width="${ancho}" height="${hPen}" rx="3" style="animation-delay:${i * 40}ms"/>` : '')
+      + (m.total > 0 ? `<text class="gr-valor" x="${cx}" y="${y(m.total) - 6}">${compacto(m.total)}</text>` : '')
+      + `<text class="gr-txt" x="${cx}" y="${H - B + 20}" text-anchor="middle">${etiquetaCorta(m.mes)}</text></g>`;
+  });
+  $('gr-chart').innerHTML = svg + '</svg><div class="gr-tip" id="gr-tip" hidden></div>';
+  const tip = $('gr-tip'); const caja = $('gr-chart');
+  const mostrar = (g) => {
+    const m = d.meses.find((x) => x.mes === g.dataset.mes); const r = g.getBoundingClientRect(); const c = caja.getBoundingClientRect();
+    tip.innerHTML = `<b>${nombreMes(m.mes)}</b><span>Total <strong>${soles(m.total)}</strong></span><span>Pagado <strong>${soles(m.pagado)}</strong></span><span>Por pagar <strong>${soles(m.pendiente)}</strong></span><span>Deudas <strong>${m.n}</strong></span>`;
+    tip.hidden = false; tip.style.left = `${Math.min(Math.max(r.left - c.left + r.width / 2, 95), c.width - 95)}px`; tip.style.top = `${r.top - c.top + 40}px`;
+  };
+  caja.querySelectorAll('.gr-mes').forEach((g) => {
+    g.onmouseenter = () => mostrar(g); g.onfocus = () => mostrar(g); g.onmouseleave = () => (tip.hidden = true); g.onblur = () => (tip.hidden = true);
+    g.onclick = () => abrirMesGrafico(g.dataset.mes);
+    g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrirMesGrafico(g.dataset.mes); } };
+  });
+}
+
+async function cargarGrafico() {
+  let d;
+  try { d = await api('/api/graficos/anual'); } catch (e) { if (!e.sesion) $('gr-sub').textContent = 'No fue posible cargar el gráfico.'; return; }
+  $('gr-sub').textContent = `${nombreMes(d.desde)} a ${nombreMes(d.hasta)} · total ${soles(d.total)}`;
+  pintarGrafico(d);
+  if (grMes) abrirMesGrafico(grMes);
+}
+
+async function abrirMesGrafico(m) {
+  let d;
+  try { d = await api(`/api/graficos/mes?mes=${m}`); } catch (e) { if (!e.sesion) aviso('Detalle del mes', 'No fue posible cargar el detalle del mes.'); return; }
+  grMes = m; const r = d.resumen;
+  $('gr-nivel1').hidden = true; $('gr-nivel2').hidden = false; $('gr-volver').hidden = false; $('gr-titulo').textContent = `Deudas de ${nombreMes(m)}`;
+  $('gr-kpis').innerHTML = `
+    <div class="kpi azul"><div class="kpi-icono">💼</div><div><small>Total del mes (${r.n})</small><b>${cuenta(r.total)}</b></div></div>
+    <div class="kpi verde"><div class="kpi-icono">✅</div><div><small>Pagado</small><b>${cuenta(r.pagado)}</b></div></div>
+    <div class="kpi ambar"><div class="kpi-icono">⏳</div><div><small>Por pagar</small><b>${cuenta(r.pendiente)}</b></div></div>`;
+  const maxCat = Math.max(...Object.values(d.categorias), 1);
+  $('gr-cats').innerHTML = Object.entries(d.categorias).sort((a, b) => b[1] - a[1]).map(([c, v]) => `<div class="gr-cat"><span>${esc(c)}</span><i style="width:${Math.max(3, (v / maxCat) * 100)}%"></i><span>${soles(v)}</span></div>`).join('');
+  $('gr-filas').innerHTML = d.pagos.length ? d.pagos.map((p) => `<tr class="${claseFila(p)}"><td class="cod">${p.codigo}</td><td><b>${esc(p.concepto)}</b></td><td>${esc(p.entidad)}</td><td><span class="cat">${esc(p.categoria)}</span></td><td class="monto">${celdaMonto(p)}</td><td>${fmtFecha(p.fecha_vencimiento)}</td><td>${chipEstado(p)}</td><td>${btnVer(p.id)}</td></tr>`).join('')
+    : '<tr><td colspan="8" class="vacio">No hay deudas con vencimiento en este mes.</td></tr>';
+  $('gr-filas').querySelectorAll('[data-ver]').forEach((b) => (b.onclick = () => abrirDetalle(b.dataset.ver)));
+  animarContadores($('gr-nivel2'));
+}
+$('gr-volver').onclick = () => { grMes = null; $('gr-nivel1').hidden = false; $('gr-nivel2').hidden = true; $('gr-volver').hidden = true; $('gr-titulo').textContent = 'Deudas por mes · último año'; };
+
+const DETALLES_MEDIO = { BILLETERA: { Plin: 'PLIN', Yape: 'YAPE', Agora: 'AGORA' }, TARJETA: { 'Tarjeta de crédito': 'CREDITO', 'Tarjeta de débito': 'DEBITO' } };
+async function cargarMedios() {
+  let d;
+  try { d = await api('/api/medios-pago'); } catch { return; }
+  $('g-medios-f').innerHTML = d.medios.map((m) => `<tr><td><b>${esc(m.alias)}</b></td><td>${m.tipo === 'BILLETERA' ? 'Billetera digital · ' : ''}${esc(m.texto.split(' · ')[0])}</td><td>${esc(m.referencia)}</td>
+    <td><span class="etq ${m.activo ? 'PAGADO' : 'CONGELADO'}">${m.activo ? 'Activo' : 'Desactivado'}</span></td><td><button class="btn btn-claro btn-sm" data-medio="${m.id}" data-activo="${m.activo}">${m.activo ? 'Desactivar' : 'Activar'}</button></td></tr>`).join('');
+  $('g-medios-v').hidden = d.medios.length > 0;
+  $('g-medios-f').querySelectorAll('[data-medio]').forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try { await enviarJson(`/api/medios-pago/${b.dataset.medio}/${b.dataset.activo === 'true' ? 'desactivar' : 'activar'}`, 'POST', {}); await cargarMedios(); }
+    catch (e) { if (!e.sesion) aviso('Medios de pago', e.message); b.disabled = false; }
+  }));
+}
+$('medio-nuevo').onclick = () => {
+  ['medio-tipo', 'medio-alias', 'medio-ident'].forEach((i) => ($(i).value = ''));
+  $('medio-tipo').onchange(); limpiarErrores($('dlg-medio')); $('medio-error').textContent = ''; $('dlg-medio').showModal();
+};
+$('medio-tipo').onchange = () => {
+  const t = $('medio-tipo').value; const l = DETALLES_MEDIO[t] || {};
+  $('medio-detalle').innerHTML = t ? '<option value="">Selecciona…</option>' + Object.entries(l).map(([k, v]) => `<option value="${v}">${k}</option>`).join('') : '<option value="">Primero elige el tipo</option>';
+  $('medio-ident-lab').hidden = !t; $('medio-ident').value = '';
+  $('medio-ident-t').textContent = t === 'BILLETERA' ? 'Celular de la billetera (9 dígitos)' : 'Últimos 4 dígitos de la tarjeta';
+  $('medio-ident').maxLength = t === 'BILLETERA' ? 9 : 4;
+};
+$('medio-ident').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });
+$('medio-guardar').onclick = async () => {
+  const b = $('medio-guardar'); b.disabled = true; limpiarErrores($('dlg-medio')); $('medio-error').textContent = '';
+  try {
+    const m = await enviarJson('/api/medios-pago', 'POST', { tipo: $('medio-tipo').value, detalle: $('medio-detalle').value, alias: $('medio-alias').value, identificador: $('medio-ident').value });
+    $('dlg-medio').close(); toast(`Medio «${m.alias}» agregado.`); await cargarMedios();
+  } catch (e) {
+    if (e.sesion) return;
+    if (e.campos) document.querySelectorAll('#dlg-medio [data-err]').forEach((x) => (x.textContent = e.campos[x.dataset.err] || ''));
+    $('medio-error').textContent = e.campos ? 'Corrige los campos indicados.' : 'No fue posible guardar el medio de pago.';
+  } finally { b.disabled = false; }
+};
+
+const mesActualIso = () => fechaLima().slice(0, 7);
+function enlazarReporte() {
+  const m = $('rep-mes'); if (!m.value) m.value = mesActualIso();
+  m.max = mesActualIso(); $('rep-pdf').href = `/api/reportes/mensual.pdf?mes=${m.value}`;
+}
+$('rep-mes').addEventListener('input', enlazarReporte);
+$('rep-enviar').onclick = async () => {
+  const b = $('rep-enviar'); const msg = $('rep-msg'); b.disabled = true; msg.className = 'aviso-chico'; msg.textContent = 'Enviando…';
+  try { const r = await enviarJson('/api/reportes/mensual', 'POST', { mes: $('rep-mes').value }); msg.textContent = `Reporte de ${nombreMes(r.mes)} enviado a ${r.para} (${r.deudas} ${r.deudas === 1 ? 'deuda' : 'deudas'}).`; }
+  catch (e) { if (!e.sesion) { msg.className = 'aviso-chico error'; msg.textContent = e.message; } }
+  finally { b.disabled = false; }
+};
+enlazarReporte();
+
+const soportaAvisos = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const botonAvisos = () => $(usuario && usuario.rol === 'GERENTE' ? 'g-avisos' : 'a-avisos');
+const claveABytes = (b64) => Uint8Array.from(atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+async function prepararAvisos() {
+  const b = botonAvisos(); if (!soportaAvisos) return;
+  b.hidden = false;
+  const reg = await navigator.serviceWorker.register('/sw.js').catch(() => null);
+  if (!reg) { b.hidden = true; return; }
+  const sub = await reg.pushManager.getSubscription();
+  if (sub && Notification.permission === 'granted') await enviarJson('/api/avisos/suscribir', 'POST', { suscripcion: sub.toJSON() }).catch(() => {});
+  pintarAvisos(!!sub && Notification.permission === 'granted');
+}
+function pintarAvisos(activos) {
+  const b = botonAvisos(); const bloqueado = Notification.permission === 'denied';
+  b.textContent = bloqueado ? '🔕 Avisos bloqueados' : activos ? '🔔 Avisos activados' : '🔔 Activar avisos';
+  b.title = bloqueado ? 'Habilita las notificaciones de este sitio en la configuración del navegador' : activos ? 'Clic para desactivar los avisos en este dispositivo' : 'Recibe un aviso en este dispositivo cuando una deuda venza hoy';
+  b.disabled = bloqueado;
+}
+async function alternarAvisos() {
+  const b = botonAvisos(); b.disabled = true;
+  try {
+    const reg = await navigator.serviceWorker.ready; const actual = await reg.pushManager.getSubscription();
+    if (actual) { await enviarJson('/api/avisos/baja', 'POST', { endpoint: actual.endpoint }); await actual.unsubscribe(); toast('Avisos desactivados en este dispositivo.'); return pintarAvisos(false); }
+    if ((await Notification.requestPermission()) !== 'granted') return pintarAvisos(false);
+    const { clave } = await api('/api/avisos/clave');
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: claveABytes(clave) });
+    await enviarJson('/api/avisos/suscribir', 'POST', { suscripcion: sub.toJSON() });
+    toast('Avisos activados: te avisaremos en este dispositivo cuando una deuda venza hoy.'); pintarAvisos(true);
+  } catch (e) { if (!e.sesion) aviso('Avisos', 'No fue posible activar los avisos en este dispositivo.'); pintarAvisos(false); }
+  finally { if (Notification.permission !== 'denied') b.disabled = false; }
+}
+$('g-avisos').onclick = alternarAvisos; $('a-avisos').onclick = alternarAvisos;
+
 // =====================================================================
 // ASISTENTE
 // =====================================================================
@@ -305,6 +454,7 @@ const etiquetaEstado = (p) => chipEstado(p) + motivoCong(p);
 const btnVer = (id) => `<button class="btn btn-claro btn-sm" data-ver="${id}">Ver detalles</button>`;
 function botonesPago(p) {
   if (p.congelado) return `<div class="acc-col"><span class="nota-cong">❄ Congelado por el gerente</span>${btnVer(p.id)}</div>`;
+  if (p.estado === 'PENDIENTE' && p.categoria === 'Proveedores') return `<div class="acc-col"><button class="btn btn-primario btn-sm" data-directo="${p.id}">Pagar ahora</button><button class="btn btn-claro btn-sm" data-pagar="${p.id}">Con voucher</button>${btnVer(p.id)}</div>`;
   if (p.estado === 'PENDIENTE') return `<div class="acc-col"><button class="btn btn-primario btn-sm" data-pagar="${p.id}">Registrar pago</button>${btnVer(p.id)}</div>`;
   return `<div class="acc-col"><button class="btn btn-claro btn-sm" data-cambiar="${p.id}">Cambiar evidencia</button><small>Cambios: ${p.intentos_usados}/3</small>${btnVer(p.id)}</div>`;
 }
@@ -318,15 +468,15 @@ async function cargarMes() {
   $('mes-titulo').textContent = nombreMes(mes);
   const r = d.resumen;
   $('resumen').innerHTML = `
-    <div class="kpi azul"><div class="kpi-icono">💼</div><div><small>Total del mes</small><b>${cuenta(r.total_mes)}</b></div></div>
-    <div class="kpi verde"><div class="kpi-icono">✅</div><div><small>Ya pagado</small><b>${cuenta(r.pagado_mes)}</b></div></div>
-    <div class="kpi ambar"><div class="kpi-icono">⏳</div><div><small>Falta pagar (${r.n_pendientes})</small><b>${cuenta(r.pendiente_total)}</b></div></div>`;
+    <div class="kpi azul"><div class="kpi-icono">💼</div><div><small>Por pagar este mes</small><b>${cuenta(r.pendiente_mes)}</b></div></div>
+    <div class="kpi ambar"><div class="kpi-icono">⚠</div><div><small>Atrasado de meses anteriores</small><b>${cuenta(r.atrasado)}</b></div></div>
+    <div class="kpi verde"><div class="kpi-icono">⏳</div><div><small>Total pendiente (${r.n_pendientes})</small><b>${cuenta(r.pendiente_total)}</b></div></div>`;
   animarContadores($('resumen'));
-  if (!d.pagos.length) vacioMes('No hay pagos registrados para este mes.', false); else $('vacio-mes').hidden = true;
+  if (!d.pagos.length) vacioMes('No hay deudas pendientes para este mes.', false); else $('vacio-mes').hidden = true;
   $('m-vista-lista').hidden = vistaMes !== 'lista' || !d.pagos.length; $('m-vista-cal').hidden = vistaMes !== 'cal' || !d.pagos.length;
   $('filas').innerHTML = d.pagos.map((p) => `<tr class="${claseFila(p)}">
     <td class="cod">${p.codigo}</td><td><b>${esc(p.concepto)}</b><br><small>${esc(p.entidad)}</small></td><td><span class="cat">${esc(p.categoria)}</span></td><td class="monto">${celdaMonto(p)}</td>
-    <td>${fmtFecha(p.fecha_vencimiento)}</td><td>${etiquetaEstado(p)}</td><td>${p.estado === 'PAGADO' ? `${fmtFecha(p.fecha_pago)} ${esc(p.hora_pago || '')}<br><small>${esc(p.metodo_texto || '')}</small>` : '—'}</td><td class="acciones">${botonesPago(p)}</td></tr>`).join('');
+    <td>${fmtFecha(p.fecha_vencimiento)}</td><td>${etiquetaEstado(p)}</td><td class="acciones">${botonesPago(p)}</td></tr>`).join('');
   pintarCalendario(d);
   enlazarAcciones(document.getElementById('vista-mes'));
 }
@@ -380,6 +530,7 @@ function avisoAlIngresar(d) {
 function enlazarAcciones(raiz) {
   raiz.querySelectorAll('[data-pagar]').forEach((b) => (b.onclick = () => abrirPagar(buscarPago(b.dataset.pagar))));
   raiz.querySelectorAll('[data-ver]').forEach((b) => (b.onclick = () => abrirDetalle(b.dataset.ver)));
+  raiz.querySelectorAll('[data-directo]').forEach((b) => (b.onclick = () => abrirDirecto(buscarPago(b.dataset.directo))));
   raiz.querySelectorAll('[data-cambiar]').forEach((b) => (b.onclick = () => abrirCambiar(buscarPago(b.dataset.cambiar))));
 }
 const buscarPago = (id) => pagosMes.find((x) => String(x.id) === id) || pagosVencer.find((x) => String(x.id) === id);
@@ -552,6 +703,29 @@ $('pagar-confirmar').onclick = async () => {
     }
     $('pagar-error').textContent = e.red || !e.status || e.status >= 500 ? 'La operación no se completó. El pago sigue Pendiente y sin evidencia.' : e.message;
   } finally { b.disabled = false; }
+};
+
+async function abrirDirecto(p) {
+  let d;
+  try { d = await api('/api/medios-pago'); } catch (e) { if (!e.sesion) aviso('Pagar desde el sistema', 'No fue posible consultar los medios de pago.'); return; }
+  if (!d.medios.length) return aviso('Pagar desde el sistema', 'El administrador aún no configuró medios de pago (billetera digital o tarjeta). Mientras tanto puedes registrar el pago con voucher.');
+  pagoActual = p; $('directo-datos').innerHTML = datosPago(p);
+  $('directo-medio').innerHTML = '<option value="">Selecciona…</option>' + d.medios.map((m) => `<option value="${m.id}">${esc(m.texto)} (${esc(m.referencia)})</option>`).join('');
+  $('directo-nota').textContent = d.simulada ? 'Modo simulado: la pasarela de pago todavía no está conectada, por lo que no se realiza ningún cargo real.' : 'Se cobrará el monto indicado con el medio elegido y la deuda quedará pagada.';
+  $('err-directo-medio').textContent = ''; $('directo-error').textContent = ''; $('dlg-directo').showModal(); animarContadores($('directo-datos'));
+}
+$('directo-medio').onchange = () => ($('err-directo-medio').textContent = '');
+$('directo-confirmar').onclick = async () => {
+  const medio = $('directo-medio').value;
+  if (!medio) { $('err-directo-medio').textContent = 'Selecciona el medio de pago'; return; }
+  const b = $('directo-confirmar'); b.disabled = true; $('directo-error').textContent = ''; $('err-directo-medio').textContent = '';
+  try {
+    const r = await enviarJson(`/api/pagos/${pagoActual.id}/pagar-directo`, 'POST', { medio_id: Number(medio) });
+    $('dlg-directo').close();
+    aviso('Pago realizado', `La deuda «${r.concepto}» (${r.codigo}) se pagó por ${soles(r.monto)}.\nMedio: ${r.medio}\nFecha y hora: ${fmtFecha(r.fecha_pago)} ${r.hora_pago}\nN.º de operación: ${r.transaccion}${r.simulada ? '\n(Pago simulado: no se realizó ningún cargo real)' : ''}`);
+    await refrescar();
+  } catch (e) { if (!e.sesion) $('directo-error').textContent = e.red || !e.status || e.status >= 500 ? 'La operación no se completó. La deuda sigue pendiente.' : e.message; }
+  finally { b.disabled = false; }
 };
 
 // ---------- HU-07: cambiar evidencia ----------

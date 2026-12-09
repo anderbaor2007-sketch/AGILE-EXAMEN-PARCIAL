@@ -2,6 +2,7 @@
 // Trazabilidad: los comentarios HU-xx indican qué historia de usuario cumple cada bloque.
 const crypto = require('crypto');
 const { query } = require('../db');
+const push = require('../push');
 
 // ---- Reglas de negocio (un solo lugar para ajustarlas) ----
 const DIAS_POR_VENCER = Number(process.env.DIAS_POR_VENCER || 3);     // HU-08: hoy y los próximos 3 días
@@ -98,25 +99,21 @@ function conAlerta(p) {
 }
 const suma = (l) => redondeo(l.reduce((s, p) => s + p.total, 0));      // incluye la mora
 
-// ---------- HU-04: pagos del mes (asistente) ----------
-// Mes consultado: solo los pagos cuyo vencimiento cae en ese mes.
-// Los pendientes de meses anteriores (atrasados) se muestran ÚNICAMENTE en el mes actual.
+// ---------- HU-04: deudas pendientes (asistente) ----------
 async function listar({ query: qs }) {
   const mes = qs.get('mes') || hoy().slice(0, 7);
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return err(400, 'Mes inválido (AAAA-MM)');
   const esMesActual = mes === hoy().slice(0, 7);
   const filas = esMesActual
-    ? await query(`${SELECT}
-        WHERE left(p.fecha_vencimiento,7) = $1 OR (p.estado='PENDIENTE' AND left(p.fecha_vencimiento,7) < $1)
-        ORDER BY p.fecha_vencimiento, p.id`, [mes])
-    : await query(`${SELECT} WHERE left(p.fecha_vencimiento,7) = $1 ORDER BY p.fecha_vencimiento, p.id`, [mes]);
+    ? await query(`${SELECT} WHERE p.estado = 'PENDIENTE' AND left(p.fecha_vencimiento,7) <= $1 ORDER BY p.fecha_vencimiento, p.id`, [mes])
+    : await query(`${SELECT} WHERE p.estado = 'PENDIENTE' AND left(p.fecha_vencimiento,7) = $1 ORDER BY p.fecha_vencimiento, p.id`, [mes]);
   const pagos = filas.map(conAlerta);
-  const delMes = pagos.filter((p) => p.fecha_vencimiento.slice(0, 7) === mes);
   return { status: 200, json: {
     mes, hoy: hoy(), es_mes_actual: esMesActual, pagos,
     resumen: {
-      total_mes: suma(delMes), pagado_mes: suma(delMes.filter((p) => p.estado === 'PAGADO')),
-      pendiente_total: suma(pagos.filter((p) => p.estado === 'PENDIENTE')), n_pendientes: pagos.filter((p) => p.estado === 'PENDIENTE').length,
+      pendiente_mes: suma(pagos.filter((p) => p.fecha_vencimiento.slice(0, 7) === mes)),
+      atrasado: suma(pagos.filter((p) => p.fecha_vencimiento.slice(0, 7) < mes)),
+      pendiente_total: suma(pagos), n_pendientes: pagos.length,
     },
   } };
 }
@@ -125,18 +122,15 @@ async function listar({ query: qs }) {
 async function panel() {
   const h = hoy(); const mes = h.slice(0, 7);
   const filas = (await query(`${SELECT}
-    WHERE left(p.fecha_vencimiento,7) = $1 OR left(p.fecha_pago,7) = $1 OR (p.estado='PENDIENTE' AND left(p.fecha_vencimiento,7) < $1)
+    WHERE p.estado = 'PENDIENTE' AND left(p.fecha_vencimiento,7) <= $1
     ORDER BY p.fecha_vencimiento, p.id`, [mes])).map(conAlerta);
 
-  const clave = (p) => `${p.fecha_pago} ${p.hora_pago || '00:00'}`;
-  const pagados = filas.filter((p) => p.estado === 'PAGADO').sort((a, b) => clave(b).localeCompare(clave(a)));   // más reciente primero
-  const pendientes = filas.filter((p) => p.estado === 'PENDIENTE');                                             // ya vienen por vencimiento (incluye congelados)
+  const pendientes = filas;
   const congelados = pendientes.filter((p) => p.congelado);
   const atrasados = pendientes.filter((p) => p.alerta === 'ATRASADO');
   const enPlazo = pendientes.filter((p) => !p.congelado && p.alerta !== 'ATRASADO');
   const hoyLista = filas.filter((p) => p.fecha_vencimiento === h);
   const resumen = {
-    pagados: { n: pagados.length, monto: suma(pagados) },
     pendientes: { n: enPlazo.length, monto: suma(enPlazo) },
     atrasados: { n: atrasados.length, monto: suma(atrasados) },
     congelados: { n: congelados.length, monto: suma(congelados) },
@@ -147,7 +141,7 @@ async function panel() {
            count(*)::int AS archivos, to_char(max(e.reemplazada_en) AT TIME ZONE 'America/Lima', 'DD/MM/YYYY HH24:MI') AS fecha_hora
     FROM evidencias e JOIN pagos p ON p.id = e.pago_id WHERE NOT e.vigente
     GROUP BY p.id, e.numero_intento, p.concepto, p.entidad ORDER BY max(e.reemplazada_en) DESC LIMIT 30`);
-  return { status: 200, json: { hoy: h, mes, hay_pagos: filas.length > 0, resumen, hoy_lista: hoyLista, pagados, pendientes, cambios } };
+  return { status: 200, json: { hoy: h, mes, hay_pagos: filas.length > 0, resumen, hoy_lista: hoyLista, pendientes, cambios } };
 }
 
 // ---------- HU-08: pagos por vencer (asistente) ----------
@@ -300,6 +294,10 @@ async function verificar({ body }) {
   return { status: 200, json: { ok: true, duplicado: dup ? conAlerta(dup) : null } };
 }
 
+function avisarSiVenceHoy(ids) {
+  push.vencenEnFecha(hoy(), ids).then((filas) => filas.length && push.notificarVencimientos(filas)).catch((e) => console.error('Aviso de vencimiento:', e.message));
+}
+
 async function crear({ body }) {
   const v = await validarNuevo(body); if (v.e) return v.e;
   const d = v.datos; const f = d.fila;
@@ -316,11 +314,13 @@ async function crear({ body }) {
       FROM jsonb_to_recordset($8::jsonb) AS t(numero int, fecha text, monto numeric) RETURNING id`,
       [f.entidad, pr.monto_total, n, pr.mora_tna, pr.fecha_vencimiento_total, pr.fecha_primera_cuota, d.cat.id,
         JSON.stringify(d.cuotas)]);
+    avisarSiVenceHoy(r.map((x) => x.id));
     return { status: 201, json: { id: r[0].id, concepto: `Préstamo de ${f.entidad} (${n} ${n === 1 ? 'cuota' : 'cuotas'})`, cuotas: r.length } };
   }
   const [r] = await query(`INSERT INTO pagos (concepto, entidad, categoria_id, monto, fecha_vencimiento, tipo_servicio, numero_recibo, codigo_suministro, ruc, razon_social)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
     [f.concepto, f.entidad, d.cat.id, d.monto, d.fecha_vencimiento, f.tipo_servicio, f.numero_recibo, f.codigo_suministro, f.ruc, f.razon_social]);
+  avisarSiVenceHoy([r.id]);
   return { status: 201, json: { id: r.id, concepto: f.concepto } };
 }
 
@@ -532,4 +532,5 @@ async function verArchivo({ params, query: qs }) {
   return { status: 200, buffer: e.datos, tipo: e.tipo_mime, nombre: e.nombre_original, descargar: qs.get('descargar') === '1' };
 }
 
-module.exports = { congelar, descongelar, detalle, listar, panel, porVencer, categorias, verificar, crear, pagar, cambiarEvidencia, infoEvidencias, verArchivo, MAX_BYTES: MAX_TOTAL };
+module.exports = { congelar, descongelar, detalle, listar, panel, porVencer, categorias, verificar, crear, pagar, cambiarEvidencia, infoEvidencias, verArchivo, MAX_BYTES: MAX_TOTAL,
+  SELECT, conAlerta, suma, err, redondeo, hoy, horaAhora, sumaMeses, METODOS };

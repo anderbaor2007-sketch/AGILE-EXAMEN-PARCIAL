@@ -1,0 +1,12 @@
+{
+  "name": "Castillo · Sistema de Egresos",
+  "short_name": "Egresos",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f2f8f4",
+  "theme_color": "#0b3d2e",
+  "icons": [
+    { "src": "/logo-icono.png", "sizes": "256x256", "type": "image/png" },
+    { "src": "/logo.png", "sizes": "600x600", "type": "image/png" }
+  ]
+}

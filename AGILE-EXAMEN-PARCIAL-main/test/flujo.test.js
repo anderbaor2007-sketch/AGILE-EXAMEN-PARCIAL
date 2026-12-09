@@ -1,5 +1,6 @@
 // Pruebas de extremo a extremo, una por historia de usuario (HU-01 a HU-09). Usa una BD de PRUEBA (se vacía al iniciar).
 if (!process.env.DATABASE_URL) throw new Error('Define DATABASE_URL (BD de prueba) para ejecutar las pruebas');
+process.env.HORA_AVISO = '00:00';
 const test = require('node:test');
 const assert = require('node:assert');
 const { query, iniciarEsquema, pool } = require('../src/db');
@@ -25,7 +26,7 @@ async function pedir(cookie, metodo, url, body, headers = {}) {
 const BASE = {
   1: { tipo_servicio: 'Luz', entidad: 'Hidrandina', numero_recibo: 'R-0001', codigo_suministro: '123456' },
   2: { ruc: '20123456789', razon_social: 'Distribuidora Norte SAC' },
-  3: { entidad: 'SUNAT', concepto_impuesto: 'IGV' },
+  3: { entidad: 'SUNAT', concepto_impuesto: 'IGV', numero_ticket: '123456' },
 };
 const nuevo = (o) => { const { concepto, ...r } = o; return { categoria_id: 1, ...BASE[r.categoria_id ?? 1], monto: '50.5', fecha_vencimiento: mas(10), ...r }; };
 const crear = async (o) => {
@@ -207,7 +208,7 @@ test('Préstamos: cuotas mensuales, mora (TNA base 360 días) y método de pago 
   assert.equal(pagado.status, 200); assert.equal(pagado.json.mora, 3); assert.equal(pagado.json.total, 303); assert.equal(pagado.json.metodo_texto, 'Tarjeta de crédito');
   const [pg] = await query('SELECT metodo_pago, metodo_detalle, mora_pagada::float8 AS mora FROM pagos WHERE id=$1', [filas[0].id]);
   assert.deepEqual({ ...pg }, { metodo_pago: 'TARJETA', metodo_detalle: 'CREDITO', mora: 3 });
-  const despues = (await pedir(asistente, 'GET', '/api/pagos')).json.pagos.find((x) => x.id === filas[0].id);
+  const despues = (await pedir(asistente, 'GET', `/api/pagos/${filas[0].id}/detalle`)).json.pago;
   assert.equal(despues.mora, 3); assert.equal(despues.total, 303);                                       // la mora queda fija al pagar
   const t2 = await pagarCon(filas[1].id, PNG, { 'X-Metodo-Pago': 'TRANSFERENCIA' }); assert.equal(t2.status, 200);
   // Sin mora (0 %) o sin atraso no se cobra mora
@@ -262,9 +263,9 @@ test('Método de pago: se elige al registrar el pago y no hay descuentos', async
     const nid = (await crear({ concepto: 'M-' + texto, fecha_vencimiento: mas(4) })).json.id;
     const r = await pagarCon(nid, PNG, { 'X-Metodo-Pago': metodo, ...(det ? { 'X-Metodo-Detalle': det } : {}) });
     assert.equal(r.status, 200, texto); assert.equal(r.json.metodo_texto, texto); assert.equal(r.json.total, 50.5);   // sin descuento: mismo monto
-    const p = (await pedir(asistente, 'GET', '/api/pagos')).json.pagos.find((x) => x.id === nid); assert.equal(p.metodo_texto, texto); assert.equal(p.total, 50.5);
+    const p = (await pedir(asistente, 'GET', `/api/pagos/${nid}/detalle`)).json.pago; assert.equal(p.metodo_texto, texto); assert.equal(p.total, 50.5);
   }
-  const pan = (await pedir(gerente, 'GET', '/api/panel')).json; assert.ok(pan.pagados.some((x) => x.metodo_texto === 'Billetera digital (Yape)'));
+  const pan = (await pedir(gerente, 'GET', '/api/panel')).json; assert.equal(pan.pagados, undefined);
   const ev = (await pedir(gerente, 'GET', `/api/pagos/${(await idPor('M-Efectivo'))}/evidencias`)).json; assert.equal(ev.pago.metodo_texto, 'Efectivo');
 });
 
@@ -302,7 +303,8 @@ test('HU-04 pagos del mes (asistente): orden, hora de pago, atrasados solo en el
   assert.ok(p.every((x) => x.concepto && x.entidad && x.categoria && x.monto > 0 && x.fecha_vencimiento));
   assert.deepEqual(p.map((x) => x.fecha_vencimiento), p.map((x) => x.fecha_vencimiento).sort());       // por vencimiento ascendente
   const at = p.find((x) => x.concepto === 'Atrasado de prueba'); assert.equal(at.alerta, 'ATRASADO');
-  assert.ok(p.find((x) => x.concepto === 'Agua').hora_pago);                                            // pagado muestra hora
+  assert.ok(p.every((x) => x.estado === 'PENDIENTE'));                                                  // las pagadas no se muestran
+  assert.ok(!p.some((x) => x.concepto === 'Agua'));
   const mesSig = mesDe(mas(40));
   const sig = await pedir(asistente, 'GET', `/api/pagos?mes=${mesSig}`);
   assert.ok(!sig.json.pagos.some((x) => x.concepto === 'Atrasado de prueba'));                          // atrasados NO salen en otros meses
@@ -382,11 +384,10 @@ test('HU-02 panel de monitoreo (solo gerente)', async () => {
   const r = await pedir(gerente, 'GET', '/api/panel'); assert.equal(r.status, 200);
   const d = r.json;
   assert.equal(d.hay_pagos, true);
-  assert.ok(d.resumen.pagados.n >= 1 && d.resumen.pagados.monto > 0);
+  assert.equal(d.resumen.pagados, undefined); assert.equal(d.pagados, undefined);                      // lo pagado ya no se muestra
   assert.ok(d.resumen.pendientes && d.resumen.atrasados.n >= 1);                                          // el atrasado de prueba (mes anterior)
   assert.ok(d.hoy_lista.some((p) => p.concepto === 'Vence hoy' && p.entidad === 'Ent hoy'));            // «Pagos de hoy»
-  const clave = (p) => `${p.fecha_pago} ${p.hora_pago}`; assert.deepEqual(d.pagados.map(clave), d.pagados.map(clave).sort().reverse());   // lo pagado: reciente → antiguo
-  assert.ok(d.pagados.every((p) => p.categoria && p.entidad && p.hora_pago));
+  assert.ok(d.pendientes.every((p) => p.estado === 'PENDIENTE') && d.hoy_lista.every((p) => p.estado === 'PENDIENTE'));
   assert.ok(d.pendientes.some((p) => p.alerta === 'ATRASADO'));
   assert.equal(d.cambios.length, 5); assert.ok(d.cambios.every((c) => c.numero_intento && c.fecha_hora && c.concepto));   // «Cambios de evidencia»
   // sin cambios si no hay pagos
@@ -454,7 +455,7 @@ test('Congelar: solo el gerente; el pago congelado no se puede pagar, no es atra
   // un pago ya Pagado no se puede congelar
   assert.equal((await pedir(gerente, 'POST', `/api/pagos/${id}/congelar`, {})).status, 409);
   assert.equal((await pedir(gerente, 'POST', '/api/pagos/999999/congelar', {})).status, 404);
-  const pagado = (await pedir(asistente, 'GET', '/api/pagos')).json.pagos.find((p) => p.id === id); assert.equal(pagado.estado_visible, 'PAGADO');
+  const pagado = (await pedir(asistente, 'GET', `/api/pagos/${id}/detalle`)).json.pago; assert.equal(pagado.estado_visible, 'PAGADO');
 });
 
 test('Pago atrasado: se puede registrar con vencimiento anterior a hoy (y solo si se marca como atrasado)', async () => {
@@ -511,4 +512,227 @@ test('Evidencias: hasta 3 archivos y los repetidos solo con justificación', asy
   c = await cambiarCon(a, f2, true); assert.equal(c.status, 409); assert.match(c.json.error, /intento anterior|ya es evidencia vigente|ya fue usado/);
   c = await cambiarCon(a, f2, true, { 'X-Justificacion': encodeURIComponent('Era la foto correcta') }); assert.equal(c.status, 200); assert.equal(c.json.intentos_restantes, 1);
   const panel = (await pedir(gerente, 'GET', '/api/panel')).json; assert.ok(panel.cambios.some((x) => x.pago_id === a && x.archivos === 3));
+});
+
+
+const http = require('node:http');
+const crypto = require('node:crypto');
+const tareas = require('../src/tareas');
+const pasarela = require('../src/pasarela');
+
+const levantarCorreo = async () => {
+  const recibidos = [];
+  const srv = http.createServer((req, res) => {
+    const t = []; req.on('data', (c) => t.push(c));
+    req.on('end', () => { recibidos.push({ auth: req.headers.authorization, cuerpo: JSON.parse(Buffer.concat(t).toString()) }); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"id":"x"}'); });
+  });
+  await new Promise((ok) => srv.listen(0, ok));
+  return { recibidos, url: `http://127.0.0.1:${srv.address().port}/emails`, cerrar: () => srv.close() };
+};
+const insertar = (concepto, cat, monto, venc) => query("INSERT INTO pagos (concepto, entidad, categoria_id, monto, fecha_vencimiento) VALUES ($1,'Entidad prueba',$2,$3,$4) RETURNING id", [concepto, cat, monto, venc]).then((r) => r[0].id);
+const mesAnterior = () => mesesMas(hoy().slice(0, 7) + '-01', -1).slice(0, 7);
+
+test('Req 1: por defecto solo deudas no pagadas (mes actual + meses anteriores sin pagar)', async () => {
+  const idPend = await insertar('R1 pendiente mes', 2, 100, hoy());
+  const idAtr = await insertar('R1 atrasada anterior', 2, 40, mesesMas(hoy(), -2));
+  const idPag = await insertar('R1 pagada', 2, 70, hoy());
+  assert.equal((await pagarCon(idPag, PNG)).status, 200);
+  const r = (await pedir(asistente, 'GET', '/api/pagos')).json;
+  const ids = r.pagos.map((p) => p.id);
+  assert.ok(ids.includes(idPend) && ids.includes(idAtr));
+  assert.ok(!ids.includes(idPag));
+  assert.ok(r.pagos.every((p) => p.estado === 'PENDIENTE'));
+  assert.ok(r.resumen.atrasado >= 40 && r.resumen.pendiente_mes >= 100 && r.resumen.pagado_mes === undefined);
+  const otro = (await pedir(asistente, 'GET', `/api/pagos?mes=${mesDe(mesesMas(hoy(), -2))}`)).json;
+  assert.ok(otro.pagos.some((p) => p.id === idAtr) && otro.pagos.every((p) => p.estado === 'PENDIENTE'));
+  const pv = (await pedir(asistente, 'GET', '/api/pagos/por-vencer')).json.pagos;
+  assert.ok(!pv.some((p) => p.id === idPag));
+  const pan = (await pedir(gerente, 'GET', '/api/panel')).json;
+  assert.ok(![...pan.pendientes, ...pan.hoy_lista].some((p) => p.id === idPag));
+});
+
+test('Req 1: reporte mensual en PDF (descarga, envío por correo y envío automático)', async () => {
+  const idPag = await insertar('R1 reporte pagada', 2, 321.5, mesAnterior() + '-10');
+  await insertar('R1 reporte pendiente', 1, 80, mesAnterior() + '-15');
+  await query("UPDATE pagos SET estado='PAGADO', fecha_pago=$2, hora_pago='09:30', metodo_pago='EFECTIVO' WHERE id=$1", [idPag, mesAnterior() + '-11']);
+  assert.equal((await pedir(asistente, 'GET', '/api/reportes/mensual.pdf')).status, 403);
+  assert.equal((await pedir(gerente, 'GET', '/api/reportes/mensual.pdf?mes=2020-13')).status, 400);
+  const pdf = await fetch(`${base}/api/reportes/mensual.pdf?mes=${mesAnterior()}`, { headers: { Cookie: gerente } });
+  assert.equal(pdf.status, 200); assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+  const buf = Buffer.from(await pdf.arrayBuffer());
+  assert.equal(buf.subarray(0, 5).toString(), '%PDF-');
+  const txt = buf.toString('latin1');
+  assert.ok(txt.includes('R1 reporte pagada') && txt.includes('R1 reporte pendiente') && txt.includes('(Pagado)') && txt.includes('S/ 321.50'));
+  assert.ok(txt.trimEnd().endsWith('%%EOF'));
+
+  delete process.env.RESEND_API_KEY; delete process.env.REPORTE_CORREO;
+  assert.equal((await pedir(gerente, 'POST', '/api/reportes/mensual', { mes: mesAnterior() })).status, 503);
+  const correo = await levantarCorreo();
+  Object.assign(process.env, { RESEND_API_KEY: 'clave-prueba', REPORTE_CORREO: 'admin@castillo.pe', CORREO_API_URL: correo.url });
+  try {
+    assert.equal((await pedir(asistente, 'POST', '/api/reportes/mensual', {})).status, 403);
+    const ok = await pedir(gerente, 'POST', '/api/reportes/mensual', { mes: mesAnterior() });
+    assert.equal(ok.status, 200); assert.equal(ok.json.para, 'admin@castillo.pe');
+    assert.equal(correo.recibidos.length, 1);
+    const m = correo.recibidos[0];
+    assert.equal(m.auth, 'Bearer clave-prueba'); assert.deepEqual(m.cuerpo.to, ['admin@castillo.pe']);
+    assert.match(m.cuerpo.attachments[0].filename, /^reporte-egresos-\d{4}-\d{2}\.pdf$/);
+    assert.equal(Buffer.from(m.cuerpo.attachments[0].content, 'base64').subarray(0, 5).toString(), '%PDF-');
+
+    await query('DELETE FROM reportes_enviados');
+    await tareas.ciclo(); await tareas.ciclo();
+    assert.equal(correo.recibidos.length, 2);
+    assert.equal((await query('SELECT mes FROM reportes_enviados'))[0].mes, mesAnterior());
+  } finally { correo.cerrar(); delete process.env.RESEND_API_KEY; delete process.env.REPORTE_CORREO; delete process.env.CORREO_API_URL; }
+});
+
+test('Req 2: pago directo de proveedores con medios configurados por el administrador', async () => {
+  const mal = await pedir(gerente, 'POST', '/api/medios-pago', { tipo: 'BILLETERA', detalle: 'YAPE', alias: 'x', identificador: '12345' });
+  assert.equal(mal.status, 400); assert.ok(mal.json.campos.alias && mal.json.campos.identificador);
+  assert.equal((await pedir(gerente, 'POST', '/api/medios-pago', { tipo: 'TARJETA', detalle: 'CREDITO', alias: 'Visa empresa', identificador: '4111111111111111' })).status, 400);
+  assert.equal((await pedir(asistente, 'POST', '/api/medios-pago', { tipo: 'BILLETERA', detalle: 'YAPE', alias: 'Yape empresa', identificador: '987654321' })).status, 403);
+  const yape = await pedir(gerente, 'POST', '/api/medios-pago', { tipo: 'BILLETERA', detalle: 'YAPE', alias: 'Yape empresa', identificador: '987654321' });
+  assert.equal(yape.status, 201); assert.ok(!JSON.stringify(yape.json).includes('987654321'));
+  assert.equal((await pedir(gerente, 'POST', '/api/medios-pago', { tipo: 'BILLETERA', detalle: 'YAPE', alias: 'Yape otra vez', identificador: '987654321' })).status, 409);
+  const visa = await pedir(gerente, 'POST', '/api/medios-pago', { tipo: 'TARJETA', detalle: 'CREDITO', alias: 'Visa empresa', identificador: '4242' });
+  assert.equal(visa.status, 201);
+  const lista = (await pedir(asistente, 'GET', '/api/medios-pago')).json;
+  assert.equal(lista.medios.length, 2); assert.ok(lista.medios.every((m) => m.activo && !JSON.stringify(m).includes('987654321')));
+
+  const prov = await insertar('R2 proveedor', 2, 250, mas(5));
+  const serv = await insertar('R2 servicio', 1, 90, mas(5));
+  const url = (id) => `/api/pagos/${id}/pagar-directo`;
+  assert.equal((await pedir(gerente, 'POST', url(prov), { medio_id: yape.json.id })).status, 403);
+  assert.equal((await pedir(asistente, 'POST', url(prov), {})).status, 400);
+  assert.equal((await pedir(asistente, 'POST', url(prov), { medio_id: 99999 })).status, 400);
+  assert.equal((await pedir(asistente, 'POST', url(serv), { medio_id: yape.json.id })).status, 409);
+  assert.equal((await pedir(asistente, 'POST', url(999999), { medio_id: yape.json.id })).status, 404);
+
+  const cong = await insertar('R2 congelado', 2, 10, mas(5));
+  await query('UPDATE pagos SET congelado = true WHERE id = $1', [cong]);
+  assert.equal((await pedir(asistente, 'POST', url(cong), { medio_id: yape.json.id })).status, 409);
+
+  const original = pasarela.cobrar;
+  pasarela.cobrar = async () => ({ aprobado: false, motivo: 'fondos insuficientes' });
+  const rechazo = await pedir(asistente, 'POST', url(prov), { medio_id: visa.json.id });
+  pasarela.cobrar = original;
+  assert.equal(rechazo.status, 402); assert.match(rechazo.json.error, /fondos insuficientes/);
+  assert.equal((await query('SELECT estado FROM pagos WHERE id = $1', [prov]))[0].estado, 'PENDIENTE');
+
+  const ok = await pedir(asistente, 'POST', url(prov), { medio_id: yape.json.id });
+  assert.equal(ok.status, 200); assert.ok(ok.json.transaccion);
+  const [fila] = await query('SELECT estado, fecha_pago, hora_pago, metodo_pago, metodo_detalle, medio_pago_id, transaccion_id, pagado_por FROM pagos WHERE id = $1', [prov]);
+  assert.equal(fila.estado, 'PAGADO'); assert.equal(fila.fecha_pago, hoy()); assert.equal(fila.metodo_pago, 'BILLETERA'); assert.equal(fila.metodo_detalle, 'YAPE');
+  assert.equal(fila.medio_pago_id, yape.json.id); assert.equal(fila.transaccion_id, ok.json.transaccion);
+  assert.equal((await pedir(asistente, 'POST', url(prov), { medio_id: yape.json.id })).status, 409);
+  assert.ok(!(await pedir(asistente, 'GET', '/api/pagos')).json.pagos.some((p) => p.id === prov));
+
+  const otroProv = await insertar('R2 proveedor 2', 2, 60, mas(6));
+  assert.equal((await pedir(gerente, 'POST', `/api/medios-pago/${visa.json.id}/desactivar`, {})).status, 200);
+  assert.equal((await pedir(gerente, 'POST', `/api/medios-pago/${visa.json.id}/desactivar`, {})).status, 409);
+  assert.equal((await pedir(asistente, 'POST', `/api/medios-pago/${visa.json.id}/desactivar`, {})).status, 403);
+  assert.equal((await pedir(asistente, 'GET', '/api/medios-pago')).json.medios.length, 1);
+  assert.equal((await pedir(gerente, 'GET', '/api/medios-pago')).json.medios.length, 2);
+  assert.equal((await pedir(asistente, 'POST', url(otroProv), { medio_id: visa.json.id })).status, 400);
+  assert.equal((await pedir(gerente, 'POST', `/api/medios-pago/${visa.json.id}/activar`, {})).status, 200);
+  const conTarjeta = await pedir(asistente, 'POST', url(otroProv), { medio_id: visa.json.id });
+  assert.equal(conTarjeta.status, 200);
+  assert.equal((await query('SELECT metodo_pago, metodo_detalle FROM pagos WHERE id = $1', [otroProv]))[0].metodo_detalle, 'CREDITO');
+
+  const vouchers = await crear({ concepto: 'R2 con voucher', categoria_id: 2, fecha_vencimiento: mas(3) });
+  assert.equal((await pagarCon(vouchers.json.id, PNG)).status, 200);
+});
+
+const par = () => { const e = crypto.createECDH('prime256v1'); e.generateKeys(); return e; };
+const hk = (ikm, sal, info, n) => Buffer.from(crypto.hkdfSync('sha256', ikm, sal, Buffer.from(info), n));
+const descifrar = (cuerpo, ua, auth) => {
+  const sal = cuerpo.subarray(0, 16); const idlen = cuerpo[20]; const asPub = cuerpo.subarray(21, 21 + idlen); const datos = cuerpo.subarray(21 + idlen);
+  const ikm = hk(ua.computeSecret(asPub), auth, Buffer.concat([Buffer.from('WebPush: info\0'), ua.getPublicKey(), asPub]), 32);
+  const d = crypto.createDecipheriv('aes-128-gcm', hk(ikm, sal, 'Content-Encoding: aes128gcm\0', 16), hk(ikm, sal, 'Content-Encoding: nonce\0', 12));
+  d.setAuthTag(datos.subarray(datos.length - 16));
+  const pt = Buffer.concat([d.update(datos.subarray(0, datos.length - 16)), d.final()]);
+  return JSON.parse(pt.subarray(0, pt.length - 1).toString());
+};
+
+test('Req 3: aviso push en el dispositivo cuando una deuda vence hoy', async () => {
+  await query('TRUNCATE suscripciones_push, avisos_enviados');
+  const clave = (await pedir(asistente, 'GET', '/api/avisos/clave')).json.clave;
+  assert.equal(Buffer.from(clave, 'base64url').length, 65);
+  assert.equal((await pedir(null, 'GET', '/api/avisos/clave')).status, 401);
+
+  const ua = par(); const auth = crypto.randomBytes(16);
+  const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc123', keys: { p256dh: ua.getPublicKey().toString('base64url'), auth: auth.toString('base64url') } };
+  assert.equal((await pedir(asistente, 'POST', '/api/avisos/suscribir', { suscripcion: { ...sub, endpoint: 'https://evil.example.com/x' } })).status, 400);
+  assert.equal((await pedir(asistente, 'POST', '/api/avisos/suscribir', { suscripcion: { ...sub, endpoint: 'http://fcm.googleapis.com/x' } })).status, 400);
+  assert.equal((await pedir(asistente, 'POST', '/api/avisos/suscribir', { suscripcion: { ...sub, keys: { p256dh: 'abc', auth: 'x' } } })).status, 400);
+  assert.equal((await pedir(asistente, 'POST', '/api/avisos/suscribir', { suscripcion: sub })).status, 200);
+  assert.equal((await pedir(gerente, 'POST', '/api/avisos/suscribir', { suscripcion: sub })).status, 200);
+  assert.equal((await query('SELECT count(*)::int AS n FROM suscripciones_push'))[0].n, 1);
+
+  const enviados = []; const fetchOriginal = global.fetch; let estado = 201;
+  global.fetch = async (u, o) => { if (String(u).startsWith(base)) return fetchOriginal(u, o); enviados.push({ u: String(u), o }); return new Response('', { status: estado }); };
+  try {
+    await query("DELETE FROM pagos WHERE fecha_vencimiento = $1", [hoy()]);
+    await insertar('R3 vence hoy', 2, 150, hoy());
+    const congelada = await insertar('R3 congelada hoy', 2, 99, hoy());
+    await query('UPDATE pagos SET congelado = true WHERE id = $1', [congelada]);
+    await insertar('R3 vence mañana', 2, 77, mas(1));
+
+    await tareas.ciclo(); await tareas.ciclo();
+    assert.equal(enviados.length, 1);
+    const e = enviados[0];
+    assert.equal(e.u, sub.endpoint); assert.equal(e.o.headers['Content-Encoding'], 'aes128gcm');
+    const m = descifrar(Buffer.from(e.o.body), ua, auth);
+    assert.equal(m.titulo, 'Hoy vence 1 deuda'); assert.match(m.cuerpo, /R3 vence hoy/); assert.match(m.cuerpo, /150\.00/); assert.ok(!m.cuerpo.includes('mañana') && !m.cuerpo.includes('congelada'));
+
+    const [, t, k] = /^vapid t=([^,]+), k=(.+)$/.exec(e.o.headers.Authorization);
+    assert.equal(k, clave);
+    const [h, c, f] = t.split('.'); const pub = Buffer.from(clave, 'base64url');
+    const llave = crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: pub.subarray(1, 33).toString('base64url'), y: pub.subarray(33).toString('base64url') }, format: 'jwk' });
+    assert.ok(crypto.verify('sha256', Buffer.from(`${h}.${c}`), { key: llave, dsaEncoding: 'ieee-p1363' }, Buffer.from(f, 'base64url')));
+    assert.equal(JSON.parse(Buffer.from(c, 'base64url')).aud, 'https://fcm.googleapis.com');
+
+    const nuevo = await crear({ concepto: 'R3 nueva hoy', categoria_id: 2, fecha_vencimiento: hoy() });
+    assert.equal(nuevo.status, 201);
+    await new Promise((ok) => setTimeout(ok, 300));
+    assert.equal(enviados.length, 2);
+    assert.match(descifrar(Buffer.from(enviados[1].o.body), ua, auth).titulo, /Hoy vence 1 deuda/);
+
+    estado = 410;
+    await query('DELETE FROM avisos_enviados');
+    await tareas.ciclo();
+    assert.equal(enviados.length, 3);
+    assert.equal((await query('SELECT count(*)::int AS n FROM suscripciones_push'))[0].n, 0);
+  } finally { global.fetch = fetchOriginal; }
+  assert.equal((await pedir(asistente, 'POST', '/api/avisos/baja', { endpoint: sub.endpoint })).status, 200);
+});
+
+test('Req 4: gráfico anual del gerente y detalle por mes', async () => {
+  await query('TRUNCATE evidencias, pagos RESTART IDENTITY CASCADE');
+  const mesHace = (n) => mesesMas(hoy().slice(0, 7) + '-01', -n).slice(0, 7);
+  await insertar('G1', 1, 100, mesHace(0) + '-05');
+  await insertar('G2', 2, 50.25, mesHace(0) + '-06');
+  const g3 = await insertar('G3', 2, 200, mesHace(3) + '-10');
+  await insertar('G4', 3, 30, mesHace(11) + '-28');
+  await insertar('G5 fuera de rango', 3, 999, mesHace(12) + '-28');
+  await insertar('G6 futuro', 3, 888, mesesMas(hoy().slice(0, 7) + '-01', 1).slice(0, 7) + '-01');
+  assert.equal((await pagarCon(g3, PNG)).status, 200);
+  assert.equal((await pedir(asistente, 'GET', '/api/graficos/anual')).status, 403);
+  assert.equal((await pedir(asistente, 'GET', '/api/graficos/mes?mes=2026-01')).status, 403);
+  const a = (await pedir(gerente, 'GET', '/api/graficos/anual')).json;
+  assert.equal(a.meses.length, 12); assert.equal(a.meses[0].mes, mesHace(11)); assert.equal(a.meses[11].mes, mesHace(0));
+  assert.deepEqual(a.meses.map((m) => m.mes), [...a.meses.map((m) => m.mes)].sort());
+  assert.equal(a.meses[11].total, 150.25); assert.equal(a.meses[11].n, 2); assert.equal(a.meses[11].pagado, 0); assert.equal(a.meses[11].pendiente, 150.25);
+  const m3 = a.meses.find((m) => m.mes === mesHace(3)); assert.equal(m3.total, 200); assert.equal(m3.pagado, 200); assert.equal(m3.pendiente, 0);
+  assert.equal(a.meses[0].total, 30); assert.equal(a.total, 380.25);
+  assert.equal(a.meses.filter((m) => m.n === 0).length, 9);
+
+  const d = (await pedir(gerente, 'GET', `/api/graficos/mes?mes=${mesHace(3)}`)).json;
+  assert.equal(d.pagos.length, 1); assert.equal(d.pagos[0].concepto, 'G3'); assert.equal(d.pagos[0].estado, 'PAGADO');
+  assert.equal(d.resumen.total, 200); assert.equal(d.resumen.pagado, 200); assert.equal(d.categorias.Proveedores, 200);
+  const act = (await pedir(gerente, 'GET', `/api/graficos/mes?mes=${mesHace(0)}`)).json;
+  assert.deepEqual(act.pagos.map((p) => p.codigo).length, 2); assert.equal(act.resumen.pendiente, 150.25);
+  assert.equal((await pedir(gerente, 'GET', '/api/graficos/mes?mes=2026-13')).status, 400);
+  assert.equal((await pedir(gerente, 'GET', '/api/graficos/mes')).status, 400);
+  assert.equal((await pedir(gerente, 'GET', '/api/graficos/mes?mes=2001-01')).json.pagos.length, 0);
 });

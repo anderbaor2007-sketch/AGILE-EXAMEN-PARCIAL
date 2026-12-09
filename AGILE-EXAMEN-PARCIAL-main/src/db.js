@@ -123,7 +123,47 @@ CREATE TABLE IF NOT EXISTS notificaciones (
   mensaje   TEXT NOT NULL,
   leida     BOOLEAN NOT NULL DEFAULT false,
   creada_en TIMESTAMPTZ NOT NULL DEFAULT now()
-);`);
+);
+
+CREATE TABLE IF NOT EXISTS medios_pago (
+  id            SERIAL PRIMARY KEY,
+  tipo          TEXT NOT NULL CHECK (tipo IN ('BILLETERA','TARJETA')),
+  detalle       TEXT NOT NULL,
+  alias         TEXT NOT NULL,
+  identificador TEXT NOT NULL,
+  activo        BOOLEAN NOT NULL DEFAULT true,
+  creado_por    INT REFERENCES usuarios(id),
+  creado_en     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE pagos ADD COLUMN IF NOT EXISTS medio_pago_id  INT REFERENCES medios_pago(id);
+ALTER TABLE pagos ADD COLUMN IF NOT EXISTS transaccion_id TEXT;
+
+CREATE TABLE IF NOT EXISTS suscripciones_push (
+  id         SERIAL PRIMARY KEY,
+  usuario_id INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  endpoint   TEXT NOT NULL UNIQUE,
+  p256dh     TEXT NOT NULL,
+  auth       TEXT NOT NULL,
+  creado_en  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS avisos_enviados (fecha TEXT PRIMARY KEY, enviado_en TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS reportes_enviados (mes TEXT PRIMARY KEY, enviado_en TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);`);
 }
 
-module.exports = { pool, query, iniciarEsquema };
+async function transaccion(fn) {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const r = await fn(c);
+    await c.query('COMMIT');
+    return r;
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+module.exports = { pool, query, iniciarEsquema, transaccion };
