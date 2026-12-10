@@ -12,8 +12,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 // [método, patrón, rol requerido (null = cualquier sesión), handler]
 const RUTAS = [
   ['GET',  /^\/api\/panel$/,                          'GERENTE',   h.panel],            // HU-02
-  ['GET',  /^\/api\/pagos$/,                          'ASISTENTE', h.listar],           // HU-04
-  ['GET',  /^\/api\/pagos\/por-vencer$/,              'ASISTENTE', h.porVencer],        // HU-08 (y aviso HU-09)
+  ['GET',  /^\/api\/pagos$/,                          null,        h.listar],           // HU-04
+  ['GET',  /^\/api\/pagos\/por-vencer$/,              null,        h.porVencer],        // HU-08 (y aviso HU-09)
   ['GET',  /^\/api\/pagos\/categorias$/,              'ASISTENTE', h.categorias],
   ['POST', /^\/api\/pagos\/verificar$/,               'ASISTENTE', h.verificar],        // HU-05 (aviso de repetido)
   ['POST', /^\/api\/pagos$/,                          'ASISTENTE', h.crear],            // HU-05

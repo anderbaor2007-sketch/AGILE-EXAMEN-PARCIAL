@@ -106,7 +106,7 @@ function validarArchivo(f) {
 
 // ---------- HU-01: sesión ----------
 function mostrarLogin(mensaje = '') {
-  usuario = null; clearInterval(vigilante); $('vista-asist').hidden = true; $('vista-gerente').hidden = true; $('vista-login').hidden = false;
+  usuario = null; clearInterval(vigilante); $('vista-asist').hidden = true; $('vista-login').hidden = false;
   $('error-login').textContent = mensaje; document.querySelectorAll('dialog[open]').forEach((d) => d.close());
 }
 // Sesión única: se consulta cada 15 s (y al volver a la pestaña) para cerrar la sesión si se inició en otro dispositivo
@@ -116,19 +116,16 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && us
 
 async function iniciar(recienIngresado = false, yaAutenticado = null) {
   try { usuario = yaAutenticado || await api('/api/yo'); } catch { return mostrarLogin(); }
+  const admin = usuario.rol === 'GERENTE';
   $('vista-login').hidden = true; vigilarSesion();
-  if (usuario.rol === 'GERENTE') {                       // HU-02: pantalla principal del gerente
-    $('vista-gerente').hidden = false; $('vista-asist').hidden = true;
-    $('g-usuario').textContent = usuario.nombre; $('g-avatar').textContent = usuario.nombre[0].toUpperCase();
-    prepararAvisos();
-    return cargarPanel();
-  }
-  $('vista-asist').hidden = false; $('vista-gerente').hidden = true;   // HU-04: pantalla principal del asistente
-  $('usuario').textContent = `${usuario.nombre} (asistente)`;
+  $('vista-asist').hidden = false;
+  $('usuario').textContent = `${usuario.nombre} (${admin ? 'administrador' : 'asistente'})`;
+  $('btn-nuevo').hidden = admin;
+  document.querySelectorAll('.solo-admin').forEach((x) => (x.hidden = !admin));
   cambiarVista('mes'); mes = null; prepararAvisos();
   const [, , datosVencer] = await Promise.all([
     cargarMes(),
-    api('/api/pagos/categorias').then((c) => { categoriasLista = c; $('sel-cat').innerHTML = '<option value="">Selecciona…</option>' + c.map((x) => `<option value="${x.id}">${x.nombre}</option>`).join(''); }).catch(() => {}),
+    admin ? null : api('/api/pagos/categorias').then((c) => { categoriasLista = c; $('sel-cat').innerHTML = '<option value="">Selecciona…</option>' + c.map((x) => `<option value="${x.id}">${x.nombre}</option>`).join(''); }).catch(() => {}),
     cargarVencer(),
   ]);
   if (recienIngresado) avisoAlIngresar(datosVencer);
@@ -158,14 +155,8 @@ $('form-login').onsubmit = async (e) => {
   } finally { boton.disabled = false; boton.textContent = 'ACCESO'; }
 };
 const cerrarSesion = async () => { try { await enviarJson('/api/logout', 'POST', {}); } catch { /* igual se cierra */ } mostrarLogin(); };
-$('btn-salir').onclick = cerrarSesion; $('g-salir').onclick = cerrarSesion;
+$('btn-salir').onclick = cerrarSesion;
 
-// =====================================================================
-// GERENTE — HU-02 panel de monitoreo
-// =====================================================================
-function tarjetaKpi(clase, icono, titulo, n, monto) {
-  return `<div class="g-kpi ${clase}"><div class="g-kpi-ic">${icono}</div><div><small>${titulo}</small><b>${cuenta(monto)}</b><span>${n} ${n === 1 ? 'pago' : 'pagos'}</span></div></div>`;
-}
 // Estado visible de un pago: Pendiente, Pagado, Atrasado o Congelado (y, si es Pendiente y está cerca, cuántos días faltan)
 function chipEstado(p) {
   const e = p.estado_visible || (p.estado === 'PAGADO' ? 'PAGADO' : p.alerta === 'ATRASADO' ? 'ATRASADO' : 'PENDIENTE');
@@ -176,46 +167,15 @@ function chipEstado(p) {
 }
 const etqSituacion = chipEstado;
 const claseFila = (p) => (p.estado_visible === 'CONGELADO' ? 'fila-congelada' : p.alerta === 'ATRASADO' ? 'fila-atrasada' : '');
-const btnCong = (p) => (p.estado === 'PENDIENTE' ? `<button class="btn btn-hielo btn-sm" data-cong="${p.id}">${p.congelado ? 'Descongelar' : '❄ Congelar'}</button>` : '');
 const motivoCong = (p) => (p.congelado && p.motivo_congelado ? `<span class="motivo">${esc(p.motivo_congelado)}</span>` : '');
 
-let panelDatos = null;
-async function cargarPanel() {
-  $('g-error').hidden = true;
+async function cargarCambios() {
   let d;
-  try { d = await api('/api/panel'); }
-  catch (e) { if (e.sesion) return; $('g-contenido').hidden = true; $('g-error').hidden = false; $('g-error').textContent = 'No fue posible cargar el panel.'; return; }
-  $('g-contenido').hidden = false;
-  const hh = new Date().toLocaleTimeString('es-PE', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
-  $('g-sub').textContent = `${nombreMes(d.mes)} · datos al ${fmtFecha(d.hoy)} ${hh}`;
-  const r = d.resumen;
-  $('g-resumen').innerHTML = tarjetaKpi('solido', '⏳', 'Pendientes', r.pendientes.n, r.pendientes.monto) + tarjetaKpi('', '⚠', 'Atrasados', r.atrasados.n, r.atrasados.monto)
-    + tarjetaKpi('hielo', '❄', 'Congelados', r.congelados.n, r.congelados.monto) + tarjetaKpi('', '◷', 'Vencen hoy', d.hoy_lista.length, d.hoy_lista.reduce((t, p) => t + p.monto, 0));
-  animarContadores($('g-resumen')); panelDatos = d;
-  $('g-vacio').hidden = d.hay_pagos;
-
-  // Tablas
-  const tabla = (idf, idv, filas, html) => { $(idf).innerHTML = filas.map(html).join(''); $(idv).hidden = filas.length > 0; };
-  tabla('g-hoy-f', 'g-hoy-v', d.hoy_lista, (p) => `<tr class="${claseFila(p)}"><td class="cod">${p.codigo}</td><td><b>${esc(p.concepto)}</b></td><td>${esc(p.entidad)}</td><td class="monto">${celdaMonto(p)}</td><td>${chipEstado(p)}${motivoCong(p)}</td><td><div class="acc-col">${btnCong(p)}${btnVer(p.id)}</div></td></tr>`);
-  const filaPend = (p) => `<tr class="${claseFila(p)}"><td class="cod">${p.codigo}</td><td><b>${esc(p.concepto)}</b></td><td>${esc(p.entidad)}</td><td class="monto">${celdaMonto(p)}</td><td>${fmtFecha(p.fecha_vencimiento)}</td><td>${chipEstado(p)}${motivoCong(p)}</td><td><div class="acc-col">${btnCong(p)}${btnVer(p.id)}</div></td></tr>`;
-  tabla('g-pend-f', 'g-pend-v', d.pendientes.filter((p) => !p.congelado), filaPend);
-  tabla('g-cong-f', 'g-cong-v', d.pendientes.filter((p) => p.congelado), filaPend);
-  tabla('g-cambios-f', 'g-cambios-v', d.cambios, (c) => `<tr><td class="cod">${c.codigo}</td><td><b>${esc(c.concepto)}</b><br><small>${esc(c.entidad)}</small></td><td>Intento ${c.numero_intento}</td><td>${esc(c.fecha_hora)}</td><td><button class="btn btn-claro btn-sm" data-evid="${c.pago_id}">Ver evidencia</button></td></tr>`);
+  try { d = await api('/api/panel'); } catch (e) { return; }
+  $('g-cambios-f').innerHTML = d.cambios.map((c) => `<tr><td class="cod">${c.codigo}</td><td><b>${esc(c.concepto)}</b><br><small>${esc(c.entidad)}</small></td><td>Intento ${c.numero_intento}</td><td>${esc(c.fecha_hora)}</td><td><button class="btn btn-claro btn-sm" data-evid="${c.pago_id}">Ver evidencia</button></td></tr>`).join('');
+  $('g-cambios-v').hidden = d.cambios.length > 0;
   document.querySelectorAll('[data-evid]').forEach((b) => (b.onclick = () => abrirEvidencia(b.dataset.evid)));
-  document.querySelectorAll('#vista-gerente [data-cong]').forEach((b) => (b.onclick = () => abrirCongelar([...d.hoy_lista, ...d.pendientes].find((x) => String(x.id) === b.dataset.cong))));
-  document.querySelectorAll('#vista-gerente [data-ver]').forEach((b) => (b.onclick = () => abrirDetalle(b.dataset.ver)));
-  cargarGrafico();
-  cargarMedios();
 }
-$('g-actualizar').onclick = async () => { const b = $('g-actualizar'); b.disabled = true; await cargarPanel(); b.disabled = false; };
-// Menú lateral desplegable en pantallas chicas
-const menuG = (abrir) => { $('vista-gerente').classList.toggle('menu-abierto', abrir); $('g-menu').setAttribute('aria-expanded', String(abrir)); };
-$('g-menu').onclick = () => menuG(!$('vista-gerente').classList.contains('menu-abierto'));
-$('g-velo').onclick = () => menuG(false);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') menuG(false); });
-window.addEventListener('resize', () => { if (window.innerWidth > 900) menuG(false); });
-document.querySelectorAll('.lateral-nav a, .lateral-salir').forEach((x) => x.addEventListener('click', () => menuG(false)));
-document.querySelectorAll('.lateral-nav a').forEach((a) => a.addEventListener('click', () => { document.querySelectorAll('.lateral-nav a').forEach((x) => x.classList.toggle('activo', x === a)); }));
 
 // ---------- Ver detalles de un pago (gerente y asistente) ----------
 const estadoCuota = chipEstado;
@@ -265,7 +225,7 @@ $('cong-confirmar').onclick = async () => {
   const b = $('cong-confirmar'); b.disabled = true; $('cong-error').textContent = ''; const des = !!congPago.congelado;
   try {
     await enviarJson(`/api/pagos/${congPago.id}/${des ? 'descongelar' : 'congelar'}`, 'POST', des ? {} : { motivo: $('cong-motivo').value.trim() });
-    $('dlg-congelar').close(); toast(des ? `Pago «${congPago.concepto}» descongelado.` : `Pago «${congPago.concepto}» congelado.`); await cargarPanel();
+    $('dlg-congelar').close(); toast(des ? `Pago «${congPago.concepto}» descongelado.` : `Pago «${congPago.concepto}» congelado.`); await refrescar();
   } catch (e) { if (!e.sesion) $('cong-error').textContent = e.status && e.status < 500 ? e.message : 'No fue posible completar la operación. El pago conserva su estado.'; }
   finally { b.disabled = false; }
 };
@@ -409,7 +369,7 @@ $('rep-enviar').onclick = async () => {
 enlazarReporte();
 
 const soportaAvisos = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-const botonAvisos = () => $(usuario && usuario.rol === 'GERENTE' ? 'g-avisos' : 'a-avisos');
+const botonAvisos = () => $('a-avisos');
 const claveABytes = (b64) => Uint8Array.from(atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 async function prepararAvisos() {
   const b = botonAvisos(); if (!soportaAvisos) return;
@@ -439,20 +399,23 @@ async function alternarAvisos() {
   } catch (e) { if (!e.sesion) aviso('Avisos', 'No fue posible activar los avisos en este dispositivo.'); pintarAvisos(false); }
   finally { if (Notification.permission !== 'denied') b.disabled = false; }
 }
-$('g-avisos').onclick = alternarAvisos; $('a-avisos').onclick = alternarAvisos;
+$('a-avisos').onclick = alternarAvisos;
 
 // =====================================================================
 // ASISTENTE
 // =====================================================================
+const VISTAS = ['mes', 'vencer', 'graficos', 'medios', 'reporte', 'cambios'];
+const CARGADORES = { vencer: () => cargarVencer(), graficos: () => cargarGrafico(), medios: () => cargarMedios(), cambios: () => cargarCambios() };
 function cambiarVista(v) {
-  $('vista-mes').hidden = v !== 'mes'; $('vista-vencer').hidden = v !== 'vencer';
+  VISTAS.forEach((x) => ($('vista-' + x).hidden = x !== v));
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('activa', t.dataset.vista === v));
 }
-document.querySelectorAll('.tab').forEach((t) => (t.onclick = async () => { cambiarVista(t.dataset.vista); if (t.dataset.vista === 'vencer') await cargarVencer(); }));
+document.querySelectorAll('.tab').forEach((t) => (t.onclick = async () => { cambiarVista(t.dataset.vista); const c = CARGADORES[t.dataset.vista]; if (c) await c(); }));
 
 const etiquetaEstado = (p) => chipEstado(p) + motivoCong(p);
 const btnVer = (id) => `<button class="btn btn-claro btn-sm" data-ver="${id}">Ver detalles</button>`;
 function botonesPago(p) {
+  if (usuario.rol === 'GERENTE') return `<div class="acc-col">${p.congelado ? '<span class="nota-cong">❄ Congelado</span>' : ''}${btnVer(p.id)}</div>`;
   if (p.congelado) return `<div class="acc-col"><span class="nota-cong">❄ Congelado por el gerente</span>${btnVer(p.id)}</div>`;
   if (p.estado === 'PENDIENTE' && (p.categoria === 'Proveedores' || p.categoria === 'Servicios')) return `<div class="acc-col"><button class="btn btn-primario btn-sm" data-directo="${p.id}">Pagar ahora</button><button class="btn btn-claro btn-sm" data-pagar="${p.id}">Con voucher</button>${btnVer(p.id)}</div>`;
   if (p.estado === 'PENDIENTE') return `<div class="acc-col"><button class="btn btn-primario btn-sm" data-pagar="${p.id}">Registrar pago</button>${btnVer(p.id)}</div>`;
@@ -495,7 +458,7 @@ function pintarCalendario(d) {
   $('m-vista-cal').querySelectorAll('[data-detalle]').forEach((b) => (b.onclick = () => {
     const p = pagosMes.find((x) => String(x.id) === b.dataset.detalle);
     aviso(`${p.codigo} · ${p.concepto}`, `Entidad: ${p.entidad}\nCategoría: ${p.categoria}\n${(p.detalle || []).map(([k, v]) => `${k}: ${v}\n`).join('')}Monto: ${soles(p.monto)}\n${p.mora > 0 ? `Mora: ${soles(p.mora)} (total ${soles(p.total)})\n` : ''}${p.metodo_texto ? `Método de pago: ${p.metodo_texto}\n` : ''}Vencimiento: ${fmtFecha(p.fecha_vencimiento)}\nEstado: ${p.estado === 'PAGADO' ? `Pagado el ${fmtFecha(p.fecha_pago)} ${p.hora_pago || ''}` : p.congelado ? 'Congelado por el gerente' : p.alerta === 'ATRASADO' ? 'Atrasado' : 'Pendiente'}`,
-      p.estado === 'PENDIENTE' && !p.congelado ? { texto: 'Registrar pago', accion: () => abrirPagar(p) } : null);
+      p.estado === 'PENDIENTE' && !p.congelado && usuario.rol === 'ASISTENTE' ? { texto: 'Registrar pago', accion: () => abrirPagar(p) } : null);
   }));
 }
 $('m-lista').onclick = () => { vistaMes = 'lista'; $('m-lista').classList.add('activo'); $('m-cal').classList.remove('activo'); cargarMes(); };

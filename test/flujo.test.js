@@ -296,7 +296,7 @@ test('HU-06 registrar pago como realizado con evidencia', async () => {
 });
 
 test('HU-04 pagos del mes (asistente): orden, hora de pago, atrasados solo en el mes actual', async () => {
-  assert.equal((await pedir(gerente, 'GET', '/api/pagos')).status, 403);                                // solo asistente
+  assert.equal((await pedir(gerente, 'GET', '/api/pagos')).status, 200);
   await query("INSERT INTO pagos (concepto, entidad, categoria_id, monto, fecha_vencimiento) VALUES ('Atrasado de prueba','Entidad X',1,10,$1)", [mas(-45)]);
   const r = await pedir(asistente, 'GET', '/api/pagos'); assert.equal(r.status, 200);
   const p = r.json.pagos;
@@ -313,7 +313,7 @@ test('HU-04 pagos del mes (asistente): orden, hora de pago, atrasados solo en el
 });
 
 test('HU-08 por vencer + HU-09 aviso (solo asistente)', async () => {
-  assert.equal((await pedir(gerente, 'GET', '/api/pagos/por-vencer')).status, 403);
+  assert.equal((await pedir(gerente, 'GET', '/api/pagos/por-vencer')).status, 200);
   await query('DELETE FROM pagos WHERE concepto LIKE $1', ['VEN-%']);
   for (const [c, d] of [['VEN-hoy', 0], ['VEN-3', 3], ['VEN-4', 4], ['VEN-ayer', -1]]) await query("INSERT INTO pagos (concepto, entidad, categoria_id, monto, fecha_vencimiento) VALUES ($1,'E',1,10,$2)", [c, mas(d)]);
   const r = await pedir(asistente, 'GET', '/api/pagos/por-vencer');

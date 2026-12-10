@@ -43,68 +43,6 @@
     </div>
   </main>
 
-  <!-- ============ GERENTE: panel de monitoreo (HU-02) ============ -->
-  <div id="vista-gerente" class="dash" hidden>
-    <div id="g-velo" class="velo"></div>
-    <aside class="lateral" id="g-lateral">
-      <div class="lateral-marca"><img class="logo-mini" src="logo-icono.png" alt="Logo Castillo" width="44" height="44"><div><b>Castillo</b><small>Egresos</small></div></div>
-      <nav class="lateral-nav">
-        <a href="#g-resumen" class="activo"><span>▦</span> Panel</a>
-        <a href="#g-hoy"><span>◷</span> Vencen hoy</a>
-        <a href="#g-grafico"><span>▥</span> Gráfico anual</a>
-        <a href="#g-pend"><span>⏳</span> Pendientes</a>
-        <a href="#g-cong"><span>❄</span> Congelados</a>
-        <a href="#g-medios"><span>▣</span> Medios de pago</a>
-        <a href="#g-reporte"><span>✉</span> Reporte mensual</a>
-        <a href="#g-cambios"><span>⟳</span> Cambios de evidencia</a>
-      </nav>
-      <button id="g-salir" class="lateral-salir"><span>⎋</span> Cerrar sesión</button>
-    </aside>
-    <div class="dash-main">
-      <header class="dash-top">
-        <div class="dash-top-izq"><button id="g-menu" class="btn-menu" type="button" aria-label="Abrir menú" aria-expanded="false">☰</button><div><h1>Panel de monitoreo</h1><p id="g-sub" class="subtitulo"></p></div></div>
-        <div class="dash-top-der">
-          <button id="g-avisos" class="btn btn-claro" hidden>🔔 Activar avisos</button>
-          <button id="g-actualizar" class="btn btn-claro">⟳ Actualizar</button>
-          <div class="avatar" id="g-avatar">G</div><div class="dash-user"><b id="g-usuario"></b><small>Gerente</small></div>
-        </div>
-      </header>
-      <p id="g-error" class="vacio error" hidden></p>
-      <div id="g-contenido">
-        <section id="g-resumen" class="g-kpis"></section>
-        <p id="g-vacio" class="vacio" hidden>No hay deudas pendientes.</p>
-
-        <section class="tarjeta" id="g-grafico">
-          <div class="tarj-t"><h3 id="gr-titulo">Deudas por mes · último año</h3><small id="gr-sub"></small></div>
-          <div class="gr-ruta"><button id="gr-volver" class="btn btn-claro btn-sm" hidden>← Volver al último año</button></div>
-          <div id="gr-nivel1">
-            <div id="gr-chart" class="gr-chart" role="group" aria-label="Total de deudas por mes"></div>
-            <div class="gr-leyenda"><span><i class="sw pag"></i>Pagado</span><span><i class="sw pen"></i>Por pagar</span><small>Haz clic en un mes para ver el detalle de sus deudas</small></div>
-          </div>
-          <div id="gr-nivel2" hidden>
-            <div id="gr-kpis" class="resumen"></div>
-            <div id="gr-cats" class="gr-cats"></div>
-            <div class="cuotas-scroll"><table><thead><tr><th>ID</th><th>Concepto</th><th>Entidad</th><th>Categoría</th><th class="der">Monto</th><th>Vencimiento</th><th>Estado</th><th></th></tr></thead><tbody id="gr-filas"></tbody></table></div>
-          </div>
-        </section>
-
-        <section class="tarjeta tabla-tarjeta" id="g-hoy"><div class="tarj-t"><h3>Vencen hoy</h3></div>
-          <table><thead><tr><th>ID</th><th>Concepto</th><th>Entidad</th><th class="der">Monto</th><th>Estado</th><th></th></tr></thead><tbody id="g-hoy-f"></tbody></table><p id="g-hoy-v" class="vacio" hidden>No hay deudas que venzan hoy.</p></section>
-        <section class="tarjeta tabla-tarjeta" id="g-pend"><div class="tarj-t"><h3>Pendientes del mes</h3><small>Los atrasados aparecen marcados; los congelados están en la tabla de abajo</small></div>
-          <table><thead><tr><th>ID</th><th>Concepto</th><th>Entidad</th><th class="der">Monto</th><th>Vencimiento</th><th>Estado</th><th></th></tr></thead><tbody id="g-pend-f"></tbody></table><p id="g-pend-v" class="vacio" hidden>No hay pagos pendientes.</p></section>
-        <section class="tarjeta tabla-tarjeta" id="g-cong"><div class="tarj-t"><h3>❄ Congelados</h3><small>Pagos detenidos por el gerente: no se pueden pagar hasta descongelarlos</small></div>
-          <table><thead><tr><th>ID</th><th>Concepto</th><th>Entidad</th><th class="der">Monto</th><th>Vencimiento</th><th>Estado</th><th></th></tr></thead><tbody id="g-cong-f"></tbody></table><p id="g-cong-v" class="vacio" hidden>No hay pagos congelados.</p></section>
-        <section class="tarjeta tabla-tarjeta" id="g-medios"><div class="tarj-t"><h3>Medios de pago</h3><small>Billeteras y tarjetas con las que el asistente puede pagar a proveedores</small><button id="medio-nuevo" class="btn btn-primario btn-sm">＋ Agregar medio</button></div>
-          <table><thead><tr><th>Medio</th><th>Tipo</th><th>Referencia</th><th>Estado</th><th></th></tr></thead><tbody id="g-medios-f"></tbody></table><p id="g-medios-v" class="vacio" hidden>Aún no hay medios de pago configurados.</p></section>
-        <section class="tarjeta" id="g-reporte"><div class="tarj-t"><h3>Reporte mensual</h3><small>PDF con todas las deudas que vencen en el mes. Se envía solo al correo el día 1 de cada mes</small></div>
-          <div class="rep-fila"><label>Mes <input type="month" id="rep-mes"></label><button id="rep-enviar" class="btn btn-primario">✉ Enviar al correo</button><a id="rep-pdf" class="btn btn-claro">⬇ Descargar PDF</a></div>
-          <p id="rep-msg" class="aviso-chico" role="status"></p></section>
-        <section class="tarjeta tabla-tarjeta" id="g-cambios"><div class="tarj-t"><h3>Cambios de evidencia</h3></div>
-          <table><thead><tr><th>ID</th><th>Pago</th><th>Intento</th><th>Fecha y hora del cambio</th><th></th></tr></thead><tbody id="g-cambios-f"></tbody></table><p id="g-cambios-v" class="vacio" hidden>No hay cambios de evidencia.</p></section>
-      </div>
-    </div>
-  </div>
-
   <!-- ============ ASISTENTE (HU-04, HU-05, HU-06, HU-07, HU-08, HU-09) ============ -->
   <div id="vista-asist" hidden>
     <header class="barra">
@@ -115,6 +53,10 @@
       <nav class="tabs">
         <button class="tab activa" data-vista="mes">Pagos del mes</button>
         <button class="tab" data-vista="vencer">Por vencer <span id="n-vencer" class="insignia">0</span></button>
+        <button class="tab solo-admin" data-vista="graficos" hidden>Gráficos</button>
+        <button class="tab solo-admin" data-vista="medios" hidden>Medios de pago</button>
+        <button class="tab solo-admin" data-vista="reporte" hidden>Reporte mensual</button>
+        <button class="tab solo-admin" data-vista="cambios" hidden>Cambios de evidencia</button>
       </nav>
 
       <section id="vista-mes">
@@ -149,6 +91,38 @@
           </table>
         </section>
         <p id="vacio-vencer" class="vacio" hidden></p>
+      </section>
+
+      <section id="vista-graficos" hidden>
+        <section class="tarjeta" id="g-grafico">
+          <div class="tarj-t"><h3 id="gr-titulo">Deudas por mes · último año</h3><small id="gr-sub"></small></div>
+          <div class="gr-ruta"><button id="gr-volver" class="btn btn-claro btn-sm" hidden>← Volver al último año</button></div>
+          <div id="gr-nivel1">
+            <div id="gr-chart" class="gr-chart" role="group" aria-label="Total de deudas por mes"></div>
+            <div class="gr-leyenda"><span><i class="sw pag"></i>Pagado</span><span><i class="sw pen"></i>Por pagar</span><small>Haz clic en un mes para ver el detalle de sus deudas</small></div>
+          </div>
+          <div id="gr-nivel2" hidden>
+            <div id="gr-kpis" class="resumen"></div>
+            <div id="gr-cats" class="gr-cats"></div>
+            <div class="cuotas-scroll"><table><thead><tr><th>ID</th><th>Concepto</th><th>Entidad</th><th>Categoría</th><th class="der">Monto</th><th>Vencimiento</th><th>Estado</th><th></th></tr></thead><tbody id="gr-filas"></tbody></table></div>
+          </div>
+        </section>
+      </section>
+
+      <section id="vista-medios" hidden>
+        <section class="tarjeta tabla-tarjeta" id="g-medios"><div class="tarj-t"><h3>Medios de pago</h3><small>Billeteras y tarjetas con las que el asistente puede pagar a proveedores</small><button id="medio-nuevo" class="btn btn-primario btn-sm">＋ Agregar medio</button></div>
+          <table><thead><tr><th>Medio</th><th>Tipo</th><th>Referencia</th><th>Estado</th><th></th></tr></thead><tbody id="g-medios-f"></tbody></table><p id="g-medios-v" class="vacio" hidden>Aún no hay medios de pago configurados.</p></section>
+      </section>
+
+      <section id="vista-reporte" hidden>
+        <section class="tarjeta" id="g-reporte"><div class="tarj-t"><h3>Reporte mensual</h3><small>PDF con todas las deudas que vencen en el mes. Se envía solo al correo el día 1 de cada mes</small></div>
+          <div class="rep-fila"><label>Mes <input type="month" id="rep-mes"></label><button id="rep-enviar" class="btn btn-primario">✉ Enviar al correo</button><a id="rep-pdf" class="btn btn-claro">⬇ Descargar PDF</a></div>
+          <p id="rep-msg" class="aviso-chico" role="status"></p></section>
+      </section>
+
+      <section id="vista-cambios" hidden>
+        <section class="tarjeta tabla-tarjeta" id="g-cambios"><div class="tarj-t"><h3>Cambios de evidencia</h3></div>
+          <table><thead><tr><th>ID</th><th>Pago</th><th>Intento</th><th>Fecha y hora del cambio</th><th></th></tr></thead><tbody id="g-cambios-f"></tbody></table><p id="g-cambios-v" class="vacio" hidden>No hay cambios de evidencia.</p></section>
       </section>
     </div>
   </div>
