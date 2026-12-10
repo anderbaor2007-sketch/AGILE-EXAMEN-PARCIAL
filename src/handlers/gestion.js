@@ -178,7 +178,7 @@ async function descargarReporte({ query: qs }) {
   const mes = qs.get('mes') || hoy().slice(0, 7);
   if (!MES.test(mes)) return err(400, 'Mes inválido (AAAA-MM)');
   const g = await reporte.generar(mes);
-  return { status: 200, buffer: g.buffer, tipo: 'application/pdf', nombre: g.nombre, descargar: true };
+  return { status: 200, buffer: g.buffer, tipo: 'application/pdf', nombre: g.nombre, descargar: qs.get('ver') !== '1' };
 }
 
 async function claveAvisos() { return { status: 200, json: { clave: await push.publica() } }; }

@@ -319,21 +319,33 @@ async function abrirMesGrafico(m) {
 $('gr-volver').onclick = () => { grMes = null; $('gr-nivel1').hidden = false; $('gr-nivel2').hidden = true; $('gr-volver').hidden = true; $('gr-titulo').textContent = 'Deudas por mes · último año'; };
 
 const DETALLES_MEDIO = { BILLETERA: { Plin: 'PLIN', Yape: 'YAPE', Agora: 'AGORA' }, TARJETA: { 'Tarjeta de crédito': 'CREDITO', 'Tarjeta de débito': 'DEBITO' } };
+const MARCAS = { YAPE: 'Yape', PLIN: 'Plin', AGORA: 'Agora', CREDITO: 'Crédito', DEBITO: 'Débito' };
+function tarjetaMedio({ tipo, detalle, alias, referencia, activo = true }) {
+  const clase = `${detalle ? detalle.toLowerCase() : ''}${activo ? '' : ' off'}`; const nombre = esc(alias || 'Nombre del medio');
+  if (tipo === 'TARJETA') return `<div class="mv-card mv-tarjeta ${clase}"><div class="mv-fila"><span class="mv-chip"></span><span>${detalle ? MARCAS[detalle] : 'Tarjeta'}</span></div><div class="mv-num">${referencia}</div><div class="mv-fila"><span>${nombre}</span><span>Tarjeta</span></div></div>`;
+  if (tipo === 'BILLETERA') return `<div class="mv-card mv-billetera ${clase}"><div class="mv-fila"><span class="mv-logo">${detalle ? MARCAS[detalle][0] : '◎'}</span><span>${detalle ? MARCAS[detalle] : 'Billetera'}</span></div><div class="mv-num">${referencia}</div><div class="mv-fila"><span>${nombre}</span><span>Billetera digital</span></div></div>`;
+  return '<div class="mv-card mv-vacio">Elige el tipo de medio para ver cómo se mostrará</div>';
+}
+function pintarMedioVista(anim) {
+  const tipo = $('medio-tipo').value; const id = $('medio-ident').value;
+  const referencia = tipo === 'TARJETA' ? `•••• •••• •••• ${id.padEnd(4, '•')}` : (() => { const n = id.padEnd(9, '•'); return `${n.slice(0, 3)} ${n.slice(3, 6)} ${n.slice(6)}`; })();
+  $('medio-vista').className = anim ? 'mv mv-anim' : 'mv';
+  $('medio-vista').innerHTML = tarjetaMedio({ tipo, detalle: $('medio-detalle').value, alias: $('medio-alias').value.trim(), referencia });
+}
 async function cargarMedios() {
   let d;
   try { d = await api('/api/medios-pago'); } catch { return; }
-  $('g-medios-f').innerHTML = d.medios.map((m) => `<tr><td><b>${esc(m.alias)}</b></td><td>${m.tipo === 'BILLETERA' ? 'Billetera digital · ' : ''}${esc(m.texto.split(' · ')[0])}</td><td>${esc(m.referencia)}</td>
-    <td><span class="etq ${m.activo ? 'PAGADO' : 'CONGELADO'}">${m.activo ? 'Activo' : 'Desactivado'}</span></td><td><button class="btn btn-claro btn-sm" data-medio="${m.id}" data-activo="${m.activo}">${m.activo ? 'Desactivar' : 'Activar'}</button></td></tr>`).join('');
+  $('g-medios-f').innerHTML = d.medios.map((m) => `<div class="mv-item">${tarjetaMedio(m)}<div class="mv-pie"><span>${m.activo ? 'Activo' : 'Desactivado'}</span><label class="mv-sw" title="${m.activo ? 'Desactivar' : 'Activar'}"><input type="checkbox" data-medio="${m.id}" ${m.activo ? 'checked' : ''}><span></span></label></div></div>`).join('');
   $('g-medios-v').hidden = d.medios.length > 0;
-  $('g-medios-f').querySelectorAll('[data-medio]').forEach((b) => (b.onclick = async () => {
-    b.disabled = true;
-    try { await enviarJson(`/api/medios-pago/${b.dataset.medio}/${b.dataset.activo === 'true' ? 'desactivar' : 'activar'}`, 'POST', {}); await cargarMedios(); }
-    catch (e) { if (!e.sesion) aviso('Medios de pago', e.message); b.disabled = false; }
+  $('g-medios-f').querySelectorAll('[data-medio]').forEach((c) => (c.onchange = async () => {
+    c.disabled = true;
+    try { await enviarJson(`/api/medios-pago/${c.dataset.medio}/${c.checked ? 'activar' : 'desactivar'}`, 'POST', {}); await cargarMedios(); }
+    catch (e) { if (!e.sesion) aviso('Medios de pago', e.message); c.checked = !c.checked; c.disabled = false; }
   }));
 }
 $('medio-nuevo').onclick = () => {
   ['medio-tipo', 'medio-alias', 'medio-ident'].forEach((i) => ($(i).value = ''));
-  $('medio-tipo').onchange(); limpiarErrores($('dlg-medio')); $('medio-error').textContent = ''; $('dlg-medio').showModal();
+  $('medio-tipo').onchange(); pintarMedioVista(false); limpiarErrores($('dlg-medio')); $('medio-error').textContent = ''; $('dlg-medio').showModal();
 };
 $('medio-tipo').onchange = () => {
   const t = $('medio-tipo').value; const l = DETALLES_MEDIO[t] || {};
@@ -341,8 +353,11 @@ $('medio-tipo').onchange = () => {
   $('medio-ident-lab').hidden = !t; $('medio-ident').value = '';
   $('medio-ident-t').textContent = t === 'BILLETERA' ? 'Celular de la billetera (9 dígitos)' : 'Últimos 4 dígitos de la tarjeta';
   $('medio-ident').maxLength = t === 'BILLETERA' ? 9 : 4;
+  pintarMedioVista(true);
 };
-$('medio-ident').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });
+$('medio-detalle').onchange = () => pintarMedioVista(true);
+$('medio-alias').addEventListener('input', () => pintarMedioVista(false));
+$('medio-ident').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); pintarMedioVista(false); });
 $('medio-guardar').onclick = async () => {
   const b = $('medio-guardar'); b.disabled = true; limpiarErrores($('dlg-medio')); $('medio-error').textContent = '';
   try {
@@ -360,7 +375,8 @@ function enlazarReporte() {
   const m = $('rep-mes'); if (!m.value) m.value = mesActualIso();
   m.max = mesActualIso(); $('rep-pdf').href = `/api/reportes/mensual.pdf?mes=${m.value}`;
 }
-$('rep-mes').addEventListener('input', enlazarReporte);
+const vistaReporte = () => { $('rep-vista').src = `/api/reportes/mensual.pdf?mes=${$('rep-mes').value}&ver=1`; };
+$('rep-mes').addEventListener('input', () => { enlazarReporte(); vistaReporte(); });
 $('rep-enviar').onclick = async () => {
   const b = $('rep-enviar'); const msg = $('rep-msg'); b.disabled = true; msg.className = 'aviso-chico'; msg.textContent = 'Enviando…';
   try { const r = await enviarJson('/api/reportes/mensual', 'POST', { mes: $('rep-mes').value }); msg.textContent = `Reporte de ${nombreMes(r.mes)} enviado a ${r.para} (${r.deudas} ${r.deudas === 1 ? 'deuda' : 'deudas'}).`; }
@@ -406,7 +422,7 @@ $('a-avisos').onclick = alternarAvisos;
 // ASISTENTE
 // =====================================================================
 const VISTAS = ['mes', 'vencer', 'medios', 'reporte', 'cambios'];
-const CARGADORES = { vencer: () => cargarVencer(), medios: () => cargarMedios(), cambios: () => cargarCambios() };
+const CARGADORES = { vencer: () => cargarVencer(), medios: () => cargarMedios(), reporte: vistaReporte, cambios: () => cargarCambios() };
 function cambiarVista(v) {
   VISTAS.forEach((x) => ($('vista-' + x).hidden = x !== v));
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('activa', t.dataset.vista === v));

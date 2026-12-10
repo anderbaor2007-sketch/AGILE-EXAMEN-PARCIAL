@@ -425,3 +425,35 @@ img, svg, iframe { max-width: 100%; }
   .usuario { display: none; }
   .contenedor { width: 100%; margin: 0; padding: 18px 14px 60px; }
 }
+
+.rep-vista { display: block; width: 100%; height: 560px; margin-top: 16px; border: 1px solid var(--borde); border-radius: 12px; background: #fff; }
+
+.mv { max-width: 300px; margin: 0 auto 16px; }
+.mv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 22px; padding: 20px; }
+.mv-item { display: flex; flex-direction: column; gap: 12px; }
+.mv-card { position: relative; overflow: hidden; aspect-ratio: 1.586; border-radius: 18px; padding: 18px 20px; color: #fff; display: flex; flex-direction: column; justify-content: space-between; background: linear-gradient(135deg, #475569, #94a3b8); box-shadow: 0 14px 30px rgba(11, 61, 46, .22); transition: transform .3s var(--ease), filter .3s; }
+.mv-card::after { content: ''; position: absolute; right: -25%; bottom: -45%; width: 75%; aspect-ratio: 1; border-radius: 50%; background: rgba(255, 255, 255, .13); }
+.mv-item:hover .mv-card { transform: translateY(-4px) rotate(-.6deg); }
+.mv-card.off { filter: grayscale(1) opacity(.5); }
+.mv-fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 700; font-size: .85rem; position: relative; z-index: 1; }
+.mv-num { font-size: 1.25rem; font-weight: 700; letter-spacing: .1em; font-variant-numeric: tabular-nums; position: relative; z-index: 1; }
+.mv-chip { width: 40px; height: 30px; border-radius: 7px; background: linear-gradient(135deg, #f5d77a, #c9a227); }
+.mv-logo { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .92); color: #1f2937; font-size: 1.15rem; font-weight: 800; }
+.mv-tarjeta.credito { background: linear-gradient(135deg, #0b3d2e, #1f9d6b); }
+.mv-tarjeta.debito { background: linear-gradient(135deg, #1e3a8a, #3b82f6); }
+.mv-billetera { border-radius: 26px; }
+.mv-billetera.yape { background: linear-gradient(135deg, #6b1f7c, #b04bd0); }
+.mv-billetera.plin { background: linear-gradient(135deg, #0a8ea8, #2fd6c6); }
+.mv-billetera.agora { background: linear-gradient(135deg, #0a8f3c, #3fc872); }
+.mv-vacio { background: #eef5f0; color: var(--gris); border: 2px dashed var(--borde); box-shadow: none; align-items: center; justify-content: center; text-align: center; font-weight: 600; }
+.mv-vacio::after { display: none; }
+.mv-anim .mv-card { animation: mv-entra .5s var(--ease) both; }
+@keyframes mv-entra { from { opacity: 0; transform: perspective(700px) rotateY(-80deg) scale(.9); } to { opacity: 1; transform: none; } }
+.mv-pie { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: .88rem; color: var(--gris); padding: 0 4px; }
+.mv-sw { position: relative; width: 46px; height: 26px; display: inline-block; cursor: pointer; }
+.mv-sw input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.mv-sw span { position: absolute; inset: 0; border-radius: 99px; background: #cbd5d0; transition: background .25s; }
+.mv-sw span::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); transition: transform .25s var(--ease); }
+.mv-sw input:checked + span { background: var(--azul); }
+.mv-sw input:checked + span::after { transform: translateX(20px); }
+.mv-sw input:focus-visible + span { outline: 3px solid rgba(31, 157, 107, .4); }

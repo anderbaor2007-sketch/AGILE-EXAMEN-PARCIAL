@@ -107,14 +107,15 @@
       </section>
 
       <section id="vista-medios" hidden>
-        <section class="tarjeta tabla-tarjeta" id="g-medios"><div class="tarj-t"><h3>Medios de pago</h3><small>Billeteras y tarjetas con las que el asistente puede pagar a proveedores</small><button id="medio-nuevo" class="btn btn-primario btn-sm">＋ Agregar medio</button></div>
-          <table><thead><tr><th>Medio</th><th>Tipo</th><th>Referencia</th><th>Estado</th><th></th></tr></thead><tbody id="g-medios-f"></tbody></table><p id="g-medios-v" class="vacio" hidden>Aún no hay medios de pago configurados.</p></section>
+        <section class="tarjeta" id="g-medios"><div class="tarj-t"><h3>Medios de pago</h3><small>Billeteras y tarjetas con las que el asistente puede pagar a proveedores</small><button id="medio-nuevo" class="btn btn-primario btn-sm">＋ Agregar medio</button></div>
+          <div id="g-medios-f" class="mv-grid"></div><p id="g-medios-v" class="vacio" hidden>Aún no hay medios de pago configurados.</p></section>
       </section>
 
       <section id="vista-reporte" hidden>
         <section class="tarjeta" id="g-reporte"><div class="tarj-t"><h3>Reporte mensual</h3><small>PDF con todas las deudas que vencen en el mes. Se envía solo al correo el día 1 de cada mes</small></div>
           <div class="rep-fila"><label>Mes <input type="month" id="rep-mes"></label><button id="rep-enviar" class="btn btn-primario">✉ Enviar al correo</button><a id="rep-pdf" class="btn btn-claro">⬇ Descargar PDF</a></div>
-          <p id="rep-msg" class="aviso-chico" role="status"></p></section>
+          <p id="rep-msg" class="aviso-chico" role="status"></p>
+          <iframe id="rep-vista" class="rep-vista" title="Vista previa del reporte"></iframe></section>
       </section>
 
       <section id="vista-cambios" hidden>
@@ -144,6 +145,7 @@
 
   <dialog id="dlg-medio">
     <h3>Agregar medio de pago</h3>
+    <div id="medio-vista" class="mv"></div>
     <label>Tipo <select id="medio-tipo"><option value="">Selecciona…</option><option value="BILLETERA">Billetera digital</option><option value="TARJETA">Tarjeta</option></select><span class="campo-error" data-err="tipo"></span></label>
     <label>Detalle <select id="medio-detalle"><option value="">Primero elige el tipo</option></select><span class="campo-error" data-err="detalle"></span></label>
     <label>Nombre para identificarlo <input id="medio-alias" maxlength="40" autocomplete="off" placeholder="Ej. Yape de la empresa"><span class="campo-error" data-err="alias"></span></label>
