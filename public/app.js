@@ -423,9 +423,17 @@ $('a-avisos').onclick = alternarAvisos;
 // =====================================================================
 const VISTAS = ['mes', 'vencer', 'medios', 'reporte', 'cambios'];
 const CARGADORES = { vencer: () => cargarVencer(), medios: () => cargarMedios(), reporte: vistaReporte, cambios: () => cargarCambios() };
+function marcarTab() {
+  const t = document.querySelector('.tab.activa'); const n = document.querySelector('.nav-barra'); if (!t) return;
+  n.style.setProperty('--x', `${t.offsetLeft}px`); n.style.setProperty('--y', `${t.offsetTop}px`);
+  n.style.setProperty('--w', `${t.offsetWidth}px`); n.style.setProperty('--h', `${t.offsetHeight}px`);
+  requestAnimationFrame(() => n.classList.add('listo'));
+}
+window.addEventListener('resize', marcarTab);
 function cambiarVista(v) {
   VISTAS.forEach((x) => ($('vista-' + x).hidden = x !== v));
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('activa', t.dataset.vista === v));
+  marcarTab();
 }
 document.querySelectorAll('.tab').forEach((t) => (t.onclick = async () => { cambiarVista(t.dataset.vista); const c = CARGADORES[t.dataset.vista]; if (c) await c(); }));
 
