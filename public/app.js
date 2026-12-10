@@ -127,6 +127,7 @@ async function iniciar(recienIngresado = false, yaAutenticado = null) {
     cargarMes(),
     admin ? null : api('/api/pagos/categorias').then((c) => { categoriasLista = c; $('sel-cat').innerHTML = '<option value="">Selecciona…</option>' + c.map((x) => `<option value="${x.id}">${x.nombre}</option>`).join(''); }).catch(() => {}),
     cargarVencer(),
+    admin ? cargarGrafico() : null,
   ]);
   if (recienIngresado) avisoAlIngresar(datosVencer);
 }
@@ -404,8 +405,8 @@ $('a-avisos').onclick = alternarAvisos;
 // =====================================================================
 // ASISTENTE
 // =====================================================================
-const VISTAS = ['mes', 'vencer', 'graficos', 'medios', 'reporte', 'cambios'];
-const CARGADORES = { vencer: () => cargarVencer(), graficos: () => cargarGrafico(), medios: () => cargarMedios(), cambios: () => cargarCambios() };
+const VISTAS = ['mes', 'vencer', 'medios', 'reporte', 'cambios'];
+const CARGADORES = { vencer: () => cargarVencer(), medios: () => cargarMedios(), cambios: () => cargarCambios() };
 function cambiarVista(v) {
   VISTAS.forEach((x) => ($('vista-' + x).hidden = x !== v));
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('activa', t.dataset.vista === v));

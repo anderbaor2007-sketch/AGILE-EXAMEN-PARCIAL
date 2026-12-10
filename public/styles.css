@@ -103,15 +103,18 @@ dialog h3 { margin-bottom: 14px; }
 dialog menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 10px 0 0; }
 #panel-notif p { margin: 6px 0; font-size: .9rem; }
 
+@media (max-width: 1400px) { .usuario { display: none; } }
+
 @media (max-width: 760px) {
   .barra { padding: 10px 14px; } .usuario { display: none; }
   .login-tarjeta { padding: 60px 22px 26px; }
 }
 
 /* ---------- Pestañas, diálogos, mensajes (HU) ---------- */
-.tabs { display: flex; overflow-x: auto; gap: 6px; border-bottom: 2px solid var(--borde); margin-bottom: 18px; }
-.tab { font: inherit; font-weight: 700; background: none; border: 0; padding: 10px 18px; color: var(--gris); cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; }
-.tab.activa { color: var(--azul-osc); border-bottom-color: var(--azul); }
+.nav-barra { display: flex; align-items: center; gap: 4px; margin: 0 20px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.nav-barra::-webkit-scrollbar { display: none; }
+.tab { font: inherit; font-weight: 700; font-size: .92rem; white-space: nowrap; background: none; border: 0; padding: 10px 12px; border-radius: 10px; color: #cfe9dc; cursor: pointer; }
+.tab.activa { color: #fff; background: rgba(255, 255, 255, .16); }
 .insignia { background: var(--rojo); color: #fff; border-radius: 99px; padding: 1px 8px; font-size: .75rem; margin-left: 4px; }
 .acciones-titulo { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .ATRASADO { background: var(--rojo); color: #fff; }
@@ -237,9 +240,8 @@ tr.fila-atrasada td:first-child { box-shadow: inset 3px 0 0 var(--rojo); }
 
 /* Barras y paneles */
 .barra { background: linear-gradient(180deg, #0b3d2e, #08301f); }
-.tab.activa { color: var(--azul-osc); }
-.tab { transition: color .2s, border-color .25s var(--ease); }
-.tab:hover { color: var(--azul-osc); }
+.tab { transition: color .2s, background .2s; }
+.tab:hover { color: #fff; background: rgba(255, 255, 255, .1); }
 .conmutar button { transition: background .2s, color .2s; }
 
 /* Entradas animadas */
@@ -346,7 +348,8 @@ img, svg, iframe { max-width: 100%; }
   .g-kpi-ic, .kpi-icono { width: 40px; height: 40px; }
   .progreso { grid-column: 1 / -1; }
   .contenedor { padding: 18px 12px 60px; }
-  .barra { padding: 10px 12px; }
+  .barra { padding: 10px 12px; flex-wrap: wrap; }
+  .nav-barra { order: 3; flex: 0 0 100%; margin: 8px 0 0; }
   .marca small { display: none; }
   .titulo { font-size: 1.3rem; }
   .titulo-fila { gap: 12px; }
@@ -354,8 +357,6 @@ img, svg, iframe { max-width: 100%; }
   .acciones-titulo .btn-primario { width: 100%; }
   .conmutar { flex: 1; } .conmutar button { flex: 1; }
   .selector-mes { width: 100%; justify-content: space-between; } .selector-mes h3 { min-width: 0; flex: 1; }
-  .tabs { overflow-x: auto; white-space: nowrap; scrollbar-width: none; } .tabs::-webkit-scrollbar { display: none; }
-  .tab { padding: 10px 14px; }
   .tabla-tarjeta > table { min-width: 560px; }
   th, td { padding: 11px 12px; }
   .dos-col { grid-template-columns: 1fr; }

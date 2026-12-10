@@ -47,18 +47,16 @@
   <div id="vista-asist" hidden>
     <header class="barra">
       <div class="marca"><img class="logo-mini" src="logo-icono.png" alt="" width="38" height="38"><div><b>Castillo</b><small>Sistema de Egresos</small></div></div>
+      <nav class="nav-barra">
+        <button class="tab activa" data-vista="mes">Pagos del mes</button>
+        <button class="tab" data-vista="vencer">Por vencer <span id="n-vencer" class="insignia">0</span></button>
+        <button class="tab solo-admin" data-vista="medios" hidden>Medios de pago</button>
+        <button class="tab solo-admin" data-vista="reporte" hidden>Reportes</button>
+        <button class="tab solo-admin" data-vista="cambios" hidden>Evidencias</button>
+      </nav>
       <div class="barra-der"><button id="a-avisos" class="btn btn-barra" hidden>🔔 Activar avisos</button><span id="usuario" class="usuario"></span><button id="btn-salir" class="btn btn-barra">Cerrar sesión</button></div>
     </header>
     <div class="contenedor">
-      <nav class="tabs">
-        <button class="tab activa" data-vista="mes">Pagos del mes</button>
-        <button class="tab" data-vista="vencer">Por vencer <span id="n-vencer" class="insignia">0</span></button>
-        <button class="tab solo-admin" data-vista="graficos" hidden>Gráficos</button>
-        <button class="tab solo-admin" data-vista="medios" hidden>Medios de pago</button>
-        <button class="tab solo-admin" data-vista="reporte" hidden>Reporte mensual</button>
-        <button class="tab solo-admin" data-vista="cambios" hidden>Cambios de evidencia</button>
-      </nav>
-
       <section id="vista-mes">
         <div class="titulo-fila">
           <div><h2 class="titulo">Pagos del mes</h2><p class="subtitulo">Deudas sin pagar: las del mes y las atrasadas de meses anteriores — en soles (S/)</p></div>
@@ -71,6 +69,21 @@
           </div>
         </div>
         <section id="resumen" class="resumen"></section>
+        <section id="vista-graficos" class="solo-admin" hidden>
+        <section class="tarjeta" id="g-grafico">
+          <div class="tarj-t"><h3 id="gr-titulo">Deudas por mes · último año</h3><small id="gr-sub"></small></div>
+          <div class="gr-ruta"><button id="gr-volver" class="btn btn-claro btn-sm" hidden>← Volver al último año</button></div>
+          <div id="gr-nivel1">
+            <div id="gr-chart" class="gr-chart" role="group" aria-label="Total de deudas por mes"></div>
+            <div class="gr-leyenda"><span><i class="sw pag"></i>Pagado</span><span><i class="sw pen"></i>Por pagar</span><small>Haz clic en un mes para ver el detalle de sus deudas</small></div>
+          </div>
+          <div id="gr-nivel2" hidden>
+            <div id="gr-kpis" class="resumen"></div>
+            <div id="gr-cats" class="gr-cats"></div>
+            <div class="cuotas-scroll"><table><thead><tr><th>ID</th><th>Concepto</th><th>Entidad</th><th>Categoría</th><th class="der">Monto</th><th>Vencimiento</th><th>Estado</th><th></th></tr></thead><tbody id="gr-filas"></tbody></table></div>
+          </div>
+        </section>
+        </section>
         <section id="m-vista-lista" class="tarjeta tabla-tarjeta">
           <table>
             <thead><tr><th>ID</th><th>Concepto</th><th>Categoría</th><th class="der">Monto</th><th>Vencimiento</th><th>Estado</th><th></th></tr></thead>
@@ -91,22 +104,6 @@
           </table>
         </section>
         <p id="vacio-vencer" class="vacio" hidden></p>
-      </section>
-
-      <section id="vista-graficos" hidden>
-        <section class="tarjeta" id="g-grafico">
-          <div class="tarj-t"><h3 id="gr-titulo">Deudas por mes · último año</h3><small id="gr-sub"></small></div>
-          <div class="gr-ruta"><button id="gr-volver" class="btn btn-claro btn-sm" hidden>← Volver al último año</button></div>
-          <div id="gr-nivel1">
-            <div id="gr-chart" class="gr-chart" role="group" aria-label="Total de deudas por mes"></div>
-            <div class="gr-leyenda"><span><i class="sw pag"></i>Pagado</span><span><i class="sw pen"></i>Por pagar</span><small>Haz clic en un mes para ver el detalle de sus deudas</small></div>
-          </div>
-          <div id="gr-nivel2" hidden>
-            <div id="gr-kpis" class="resumen"></div>
-            <div id="gr-cats" class="gr-cats"></div>
-            <div class="cuotas-scroll"><table><thead><tr><th>ID</th><th>Concepto</th><th>Entidad</th><th>Categoría</th><th class="der">Monto</th><th>Vencimiento</th><th>Estado</th><th></th></tr></thead><tbody id="gr-filas"></tbody></table></div>
-          </div>
-        </section>
       </section>
 
       <section id="vista-medios" hidden>
