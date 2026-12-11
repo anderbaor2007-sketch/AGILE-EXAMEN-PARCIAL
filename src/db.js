@@ -127,7 +127,7 @@ CREATE TABLE IF NOT EXISTS notificaciones (
 
 CREATE TABLE IF NOT EXISTS medios_pago (
   id            SERIAL PRIMARY KEY,
-  tipo          TEXT NOT NULL CHECK (tipo IN ('BILLETERA','TARJETA')),
+  tipo          TEXT NOT NULL CHECK (tipo = 'TARJETA'),
   detalle       TEXT NOT NULL,
   alias         TEXT NOT NULL,
   identificador TEXT NOT NULL,
@@ -136,20 +136,10 @@ CREATE TABLE IF NOT EXISTS medios_pago (
   creado_en     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE pagos ADD COLUMN IF NOT EXISTS medio_pago_id  INT REFERENCES medios_pago(id);
-ALTER TABLE pagos ADD COLUMN IF NOT EXISTS transaccion_id TEXT;
-
-CREATE TABLE IF NOT EXISTS cobros_mp (
-  id             SERIAL PRIMARY KEY,
-  pago_id        INT NOT NULL REFERENCES pagos(id) ON DELETE CASCADE,
-  medio_pago_id  INT REFERENCES medios_pago(id),
-  usuario_id     INT REFERENCES usuarios(id),
-  referencia     TEXT NOT NULL UNIQUE,
-  preferencia_id TEXT,
-  monto          NUMERIC(14,2) NOT NULL,
-  estado         TEXT NOT NULL DEFAULT 'CREADO',
-  mp_pago_id     TEXT,
-  creado_en      TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+DROP TABLE IF EXISTS cobros_mp;
+ALTER TABLE pagos DROP COLUMN IF EXISTS transaccion_id;
+UPDATE pagos SET medio_pago_id = NULL WHERE medio_pago_id IN (SELECT id FROM medios_pago WHERE tipo <> 'TARJETA');
+DELETE FROM medios_pago WHERE tipo <> 'TARJETA';
 
 CREATE TABLE IF NOT EXISTS suscripciones_push (
   id         SERIAL PRIMARY KEY,

@@ -24,7 +24,5 @@ services:
         sync: false
       - key: CORREO_REMITENTE
         sync: false
-      - key: MP_ACCESS_TOKEN     # Access Token de Mercado Pago (de prueba o de producción)
-        sync: false
       - key: HORA_AVISO          # hora de Lima desde la que se envía el aviso de deudas que vencen hoy
         value: "08:00"

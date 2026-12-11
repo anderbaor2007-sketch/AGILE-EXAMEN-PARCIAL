@@ -374,15 +374,8 @@ img, svg, iframe { max-width: 100%; }
 .mv-fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 700; font-size: .85rem; position: relative; z-index: 1; }
 .mv-num { font-size: 1.25rem; font-weight: 700; letter-spacing: .1em; font-variant-numeric: tabular-nums; position: relative; z-index: 1; }
 .mv-chip { width: 40px; height: 30px; border-radius: 7px; background: linear-gradient(135deg, #f5d77a, #c9a227); }
-.mv-logo { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .92); color: #1f2937; font-size: 1.15rem; font-weight: 800; }
 .mv-tarjeta.credito { background: linear-gradient(135deg, #0b3d2e, #1f9d6b); }
 .mv-tarjeta.debito { background: linear-gradient(135deg, #1e3a8a, #3b82f6); }
-.mv-billetera { border-radius: 26px; }
-.mv-billetera.yape { background: linear-gradient(135deg, #6b1f7c, #b04bd0); }
-.mv-billetera.plin { background: linear-gradient(135deg, #0a8ea8, #2fd6c6); }
-.mv-billetera.agora { background: linear-gradient(135deg, #0a8f3c, #3fc872); }
-.mv-vacio { background: #eef5f0; color: var(--gris); border: 2px dashed var(--borde); box-shadow: none; align-items: center; justify-content: center; text-align: center; font-weight: 600; }
-.mv-vacio::after { display: none; }
 .mv-anim .mv-card { animation: mv-entra .5s var(--ease) both; }
 @keyframes mv-entra { from { opacity: 0; transform: perspective(700px) rotateY(-80deg) scale(.9); } to { opacity: 1; transform: none; } }
 .mv-pie { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: .88rem; color: var(--gris); padding: 0 4px; }

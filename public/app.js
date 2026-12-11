@@ -318,19 +318,14 @@ async function abrirMesGrafico(m) {
 }
 $('gr-volver').onclick = () => { grMes = null; $('gr-nivel1').hidden = false; $('gr-nivel2').hidden = true; $('gr-volver').hidden = true; $('gr-titulo').textContent = 'Deudas por mes · último año'; };
 
-const DETALLES_MEDIO = { BILLETERA: { Plin: 'PLIN', Yape: 'YAPE', Agora: 'AGORA' }, TARJETA: { 'Tarjeta de crédito': 'CREDITO', 'Tarjeta de débito': 'DEBITO' } };
-const MARCAS = { YAPE: 'Yape', PLIN: 'Plin', AGORA: 'Agora', CREDITO: 'Crédito', DEBITO: 'Débito' };
-function tarjetaMedio({ tipo, detalle, alias, referencia, activo = true }) {
-  const clase = `${detalle ? detalle.toLowerCase() : ''}${activo ? '' : ' off'}`; const nombre = esc(alias || 'Nombre del medio');
-  if (tipo === 'TARJETA') return `<div class="mv-card mv-tarjeta ${clase}"><div class="mv-fila"><span class="mv-chip"></span><span>${detalle ? MARCAS[detalle] : 'Tarjeta'}</span></div><div class="mv-num">${referencia}</div><div class="mv-fila"><span>${nombre}</span><span>Tarjeta</span></div></div>`;
-  if (tipo === 'BILLETERA') return `<div class="mv-card mv-billetera ${clase}"><div class="mv-fila"><span class="mv-logo">${detalle ? MARCAS[detalle][0] : '◎'}</span><span>${detalle ? MARCAS[detalle] : 'Billetera'}</span></div><div class="mv-num">${referencia}</div><div class="mv-fila"><span>${nombre}</span><span>Billetera digital</span></div></div>`;
-  return '<div class="mv-card mv-vacio">Elige el tipo de medio para ver cómo se mostrará</div>';
+const MARCAS = { CREDITO: 'Crédito', DEBITO: 'Débito' };
+function tarjetaMedio({ detalle, alias, referencia, activo = true }) {
+  const clase = `${detalle ? detalle.toLowerCase() : ''}${activo ? '' : ' off'}`;
+  return `<div class="mv-card mv-tarjeta ${clase}"><div class="mv-fila"><span class="mv-chip"></span><span>${detalle ? MARCAS[detalle] : 'Tarjeta'}</span></div><div class="mv-num">${referencia}</div><div class="mv-fila"><span>${esc(alias || 'Nombre de la tarjeta')}</span><span>Tarjeta</span></div></div>`;
 }
 function pintarMedioVista(anim) {
-  const tipo = $('medio-tipo').value; const id = $('medio-ident').value;
-  const referencia = tipo === 'TARJETA' ? `•••• •••• •••• ${id.padEnd(4, '•')}` : (() => { const n = id.padEnd(9, '•'); return `${n.slice(0, 3)} ${n.slice(3, 6)} ${n.slice(6)}`; })();
   $('medio-vista').className = anim ? 'mv mv-anim' : 'mv';
-  $('medio-vista').innerHTML = tarjetaMedio({ tipo, detalle: $('medio-detalle').value, alias: $('medio-alias').value.trim(), referencia });
+  $('medio-vista').innerHTML = tarjetaMedio({ detalle: $('medio-detalle').value, alias: $('medio-alias').value.trim(), referencia: `•••• •••• •••• ${$('medio-ident').value.padEnd(4, '•')}` });
 }
 async function cargarMedios() {
   let d;
@@ -344,16 +339,8 @@ async function cargarMedios() {
   }));
 }
 $('medio-nuevo').onclick = () => {
-  ['medio-tipo', 'medio-alias', 'medio-ident'].forEach((i) => ($(i).value = ''));
-  $('medio-tipo').onchange(); pintarMedioVista(false); limpiarErrores($('dlg-medio')); $('medio-error').textContent = ''; $('dlg-medio').showModal();
-};
-$('medio-tipo').onchange = () => {
-  const t = $('medio-tipo').value; const l = DETALLES_MEDIO[t] || {};
-  $('medio-detalle').innerHTML = t ? '<option value="">Selecciona…</option>' + Object.entries(l).map(([k, v]) => `<option value="${v}">${k}</option>`).join('') : '<option value="">Primero elige el tipo</option>';
-  $('medio-ident-lab').hidden = !t; $('medio-ident').value = '';
-  $('medio-ident-t').textContent = t === 'BILLETERA' ? 'Celular de la billetera (9 dígitos)' : 'Últimos 4 dígitos de la tarjeta';
-  $('medio-ident').maxLength = t === 'BILLETERA' ? 9 : 4;
-  pintarMedioVista(true);
+  ['medio-detalle', 'medio-alias', 'medio-ident'].forEach((i) => ($(i).value = ''));
+  pintarMedioVista(true); limpiarErrores($('dlg-medio')); $('medio-error').textContent = ''; $('dlg-medio').showModal();
 };
 $('medio-detalle').onchange = () => pintarMedioVista(true);
 $('medio-alias').addEventListener('input', () => pintarMedioVista(false));
@@ -361,12 +348,12 @@ $('medio-ident').addEventListener('input', (e) => { e.target.value = e.target.va
 $('medio-guardar').onclick = async () => {
   const b = $('medio-guardar'); b.disabled = true; limpiarErrores($('dlg-medio')); $('medio-error').textContent = '';
   try {
-    const m = await enviarJson('/api/medios-pago', 'POST', { tipo: $('medio-tipo').value, detalle: $('medio-detalle').value, alias: $('medio-alias').value, identificador: $('medio-ident').value });
-    $('dlg-medio').close(); toast(`Medio «${m.alias}» agregado.`); await cargarMedios();
+    const m = await enviarJson('/api/medios-pago', 'POST', { detalle: $('medio-detalle').value, alias: $('medio-alias').value, identificador: $('medio-ident').value });
+    $('dlg-medio').close(); toast(`Tarjeta «${m.alias}» agregada.`); await cargarMedios();
   } catch (e) {
     if (e.sesion) return;
     if (e.campos) document.querySelectorAll('#dlg-medio [data-err]').forEach((x) => (x.textContent = e.campos[x.dataset.err] || ''));
-    $('medio-error').textContent = e.campos ? 'Corrige los campos indicados.' : 'No fue posible guardar el medio de pago.';
+    $('medio-error').textContent = e.campos ? 'Corrige los campos indicados.' : 'No fue posible guardar la tarjeta.';
   } finally { b.disabled = false; }
 };
 
@@ -442,7 +429,6 @@ const btnVer = (id) => `<button class="btn btn-claro btn-sm" data-ver="${id}">Ve
 function botonesPago(p) {
   if (usuario.rol === 'GERENTE') return `<div class="acc-col">${p.congelado ? '<span class="nota-cong">❄ Congelado</span>' : ''}${btnVer(p.id)}</div>`;
   if (p.congelado) return `<div class="acc-col"><span class="nota-cong">❄ Congelado por el gerente</span>${btnVer(p.id)}</div>`;
-  if (p.estado === 'PENDIENTE' && (p.categoria === 'Proveedores' || p.categoria === 'Servicios')) return `<div class="acc-col"><button class="btn btn-primario btn-sm" data-directo="${p.id}">Pagar ahora</button><button class="btn btn-claro btn-sm" data-pagar="${p.id}">Con voucher</button>${btnVer(p.id)}</div>`;
   if (p.estado === 'PENDIENTE') return `<div class="acc-col"><button class="btn btn-primario btn-sm" data-pagar="${p.id}">Registrar pago</button>${btnVer(p.id)}</div>`;
   return `<div class="acc-col"><button class="btn btn-claro btn-sm" data-cambiar="${p.id}">Cambiar evidencia</button><small>Cambios: ${p.intentos_usados}/3</small>${btnVer(p.id)}</div>`;
 }
@@ -518,7 +504,6 @@ function avisoAlIngresar(d) {
 function enlazarAcciones(raiz) {
   raiz.querySelectorAll('[data-pagar]').forEach((b) => (b.onclick = () => abrirPagar(buscarPago(b.dataset.pagar))));
   raiz.querySelectorAll('[data-ver]').forEach((b) => (b.onclick = () => abrirDetalle(b.dataset.ver)));
-  raiz.querySelectorAll('[data-directo]').forEach((b) => (b.onclick = () => abrirDirecto(buscarPago(b.dataset.directo))));
   raiz.querySelectorAll('[data-cambiar]').forEach((b) => (b.onclick = () => abrirCambiar(buscarPago(b.dataset.cambiar))));
 }
 const buscarPago = (id) => pagosMes.find((x) => String(x.id) === id) || pagosVencer.find((x) => String(x.id) === id);
@@ -693,42 +678,6 @@ $('pagar-confirmar').onclick = async () => {
   } finally { b.disabled = false; }
 };
 
-async function abrirDirecto(p) {
-  let d;
-  try { d = await api('/api/medios-pago'); } catch (e) { if (!e.sesion) aviso('Pagar desde el sistema', 'No fue posible consultar los medios de pago.'); return; }
-  if (!d.pasarela) return aviso('Pagar desde el sistema', 'Mercado Pago aún no está configurado en el sistema. Mientras tanto puedes registrar el pago con voucher.');
-  if (!d.medios.length) return aviso('Pagar desde el sistema', 'El administrador aún no configuró medios de pago (billetera digital o tarjeta). Mientras tanto puedes registrar el pago con voucher.');
-  pagoActual = p; $('directo-datos').innerHTML = datosPago(p);
-  $('directo-medio').innerHTML = '<option value="">Selecciona…</option>' + d.medios.map((m) => `<option value="${m.id}">${esc(m.texto)}</option>`).join('');
-  $('directo-nota').textContent = 'Te llevaremos a Mercado Pago para completar el pago. Al terminar volverás aquí y la deuda quedará pagada.';
-  $('err-directo-medio').textContent = ''; $('directo-error').textContent = ''; $('dlg-directo').showModal(); animarContadores($('directo-datos'));
-}
-$('directo-medio').onchange = () => ($('err-directo-medio').textContent = '');
-$('directo-confirmar').onclick = async () => {
-  const medio = $('directo-medio').value;
-  if (!medio) { $('err-directo-medio').textContent = 'Selecciona el medio de pago'; return; }
-  const b = $('directo-confirmar'); b.disabled = true; $('directo-error').textContent = ''; $('err-directo-medio').textContent = '';
-  try {
-    const r = await enviarJson(`/api/pagos/${pagoActual.id}/pagar-directo`, 'POST', { medio_id: Number(medio) });
-    location.href = r.url;
-  } catch (e) { b.disabled = false; if (!e.sesion) $('directo-error').textContent = e.red || !e.status || e.status >= 500 ? 'La operación no se completó. La deuda sigue pendiente.' : e.message; }
-};
-
-async function retornoMp() {
-  const q = new URLSearchParams(location.search);
-  const referencia = q.get('external_reference');
-  if (!q.get('mp') || !referencia) return;
-  history.replaceState(null, '', location.pathname);
-  if (!usuario || usuario.rol !== 'ASISTENTE') return;
-  try {
-    const r = await enviarJson('/api/pagos/confirmar-mp', 'POST', { referencia });
-    if (r.estado === 'PAGADO') aviso('Pago realizado', `La deuda «${r.concepto}» (${r.codigo}) se pagó por ${soles(r.monto)}.\nN.º de operación: ${r.transaccion}${r.fecha_pago ? `\nFecha y hora: ${fmtFecha(r.fecha_pago)} ${r.hora_pago}` : ''}`);
-    else if (r.estado === 'RECHAZADO') aviso('Pago rechazado', `Mercado Pago no aprobó el pago de «${r.concepto}» (${r.codigo}). La deuda sigue pendiente y puedes intentarlo de nuevo.`);
-    else aviso('Pago en proceso', `Mercado Pago aún no confirma el pago de «${r.concepto}» (${r.codigo}). La deuda quedará pagada apenas se apruebe.`);
-    await refrescar();
-  } catch (e) { if (!e.sesion) aviso('Pago', e.message || 'No fue posible confirmar el pago.'); }
-}
-
 // ---------- HU-07: cambiar evidencia ----------
 function abrirCambiar(p) {
   pagoActual = p; const usados = p.intentos_usados || 0; const rest = 3 - usados;
@@ -761,4 +710,4 @@ $('cambiar-confirmar').onclick = async () => {
   finally { b.disabled = false; }
 };
 
-iniciar().then(retornoMp);
+iniciar();
