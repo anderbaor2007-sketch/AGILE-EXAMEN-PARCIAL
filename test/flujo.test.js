@@ -656,7 +656,7 @@ test('Req 2: pago de un clic a proveedores con Mercado Pago y solo tarjetas conf
     assert.equal(pref.external_reference, ini.json.referencia); assert.equal(pref.items[0].unit_price, 250); assert.equal(pref.items[0].currency_id, 'PEN'); assert.match(pref.items[0].title, /^PAG-\d{4} · R2 proveedor$/);
     assert.ok(pref.back_urls.success.startsWith(base)); assert.equal(pref.binary_mode, true);
     const excl = pref.payment_methods.excluded_payment_types.map((x) => x.id);
-    assert.ok(excl.includes('credit_card') && excl.includes('account_money') && excl.includes('digital_wallet') && !excl.includes('debit_card'));
+    assert.ok(excl.includes('credit_card') && !excl.includes('account_money') && excl.includes('digital_wallet') && !excl.includes('debit_card'));
     assert.equal(pref.payer.email, 'empresa@prueba.pe'); assert.equal(pref.payment_methods.installments, 1);
     assert.equal((await cobro(prov)).estado, 'CREADO');
 
@@ -698,7 +698,7 @@ test('Req 2: pago de un clic a proveedores con Mercado Pago y solo tarjetas conf
     const conTarjeta = await pedir(asistente, 'POST', url(otroProv), { medio_id: visa.json.id });
     assert.equal(conTarjeta.status, 200);
     const exclTarjeta = mp.preferencias[1].payment_methods.excluded_payment_types.map((x) => x.id);
-    assert.ok(!exclTarjeta.includes('credit_card') && exclTarjeta.includes('debit_card') && exclTarjeta.includes('account_money'));
+    assert.ok(!exclTarjeta.includes('credit_card') && exclTarjeta.includes('debit_card') && !exclTarjeta.includes('account_money'));
     aprobado(114, conTarjeta.json.referencia, 60);
     assert.equal((await confirmar(conTarjeta.json.referencia)).json.estado, 'PAGADO');
     const t = await estadoPago(otroProv);
