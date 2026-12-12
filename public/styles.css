@@ -345,6 +345,8 @@ img, svg, iframe { max-width: 100%; }
 @keyframes crecer-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .rep-fila { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 4px 20px 6px; }
 .rep-fila label { margin: 0; font-size: .8rem; font-weight: 700; color: var(--navy-2); }
+.rep-fila select { display: block; margin-top: 6px; padding: 10px 12px; border: 1.5px solid #d8ddda; border-radius: 10px; font: inherit; background: #f7f8f8; min-width: 220px; }
+#g-fondo .error { padding: 0 20px; }
 .rep-fila input { display: block; margin-top: 6px; padding: 10px 12px; border: 1.5px solid #d8ddda; border-radius: 10px; font: inherit; background: #f7f8f8; }
 .rep-fila a.btn { text-decoration: none; display: inline-block; }
 #g-reporte .aviso-chico { padding: 0 20px 6px; }

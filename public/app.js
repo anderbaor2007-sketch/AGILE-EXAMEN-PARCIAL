@@ -332,6 +332,9 @@ async function cargarMedios() {
   try { d = await api('/api/medios-pago'); } catch { return; }
   $('g-medios-f').innerHTML = d.medios.map((m) => `<div class="mv-item">${tarjetaMedio(m)}<div class="mv-pie"><span>${m.activo ? 'Activo' : 'Desactivado'}</span><label class="mv-sw" title="${m.activo ? 'Desactivar' : 'Activar'}"><input type="checkbox" data-medio="${m.id}" ${m.activo ? 'checked' : ''}><span></span></label></div></div>`).join('');
   $('g-medios-v').hidden = d.medios.length > 0;
+  const activas = d.medios.filter((m) => m.activo);
+  $('fondo-medio').innerHTML = activas.length ? activas.map((m) => `<option value="${m.id}">${esc(m.texto)}</option>`).join('') : '<option value="">Primero agrega una tarjeta</option>';
+  await cargarFondo();
   $('g-medios-f').querySelectorAll('[data-medio]').forEach((c) => (c.onchange = async () => {
     c.disabled = true;
     try { await enviarJson(`/api/medios-pago/${c.dataset.medio}/${c.checked ? 'activar' : 'desactivar'}`, 'POST', {}); await cargarMedios(); }
@@ -682,23 +685,45 @@ $('pagar-confirmar').onclick = async () => {
 
 async function abrirDirecto(p) {
   let d;
-  try { d = await api('/api/medios-pago'); } catch (e) { if (!e.sesion) aviso('Pagar desde el sistema', 'No fue posible consultar los medios de pago.'); return; }
-  if (!d.pasarela) return aviso('Pagar desde el sistema', 'Mercado Pago aún no está configurado en el sistema. Mientras tanto puedes registrar el pago con voucher.');
-  if (!d.medios.length) return aviso('Pagar desde el sistema', 'El administrador aún no configuró una tarjeta de la empresa. Mientras tanto puedes registrar el pago con voucher.');
+  try { d = await api('/api/fondo'); } catch (e) { if (!e.sesion) aviso('Pagar al proveedor', 'No fue posible consultar el saldo del fondo.'); return; }
   pagoActual = p; $('directo-datos').innerHTML = datosPago(p);
-  $('directo-medio').innerHTML = '<option value="">Selecciona…</option>' + d.medios.map((m) => `<option value="${m.id}">${esc(m.texto)}</option>`).join('');
-  $('directo-nota').textContent = 'Se abrirá Mercado Pago: ingresa con la cuenta de la empresa y paga con la tarjeta elegida. Al terminar volverás aquí y la deuda quedará pagada.';
-  $('err-directo-medio').textContent = ''; $('directo-error').textContent = ''; $('dlg-directo').showModal(); animarContadores($('directo-datos'));
+  const alcanza = d.saldo + 0.005 >= p.monto;
+  $('directo-nota').textContent = `Se pagará con el fondo de la tarjeta de la empresa. Saldo disponible: ${soles(d.saldo)}.${alcanza ? ` Saldo después del pago: ${soles(d.saldo - p.monto)}.` : ''}`;
+  $('directo-error').textContent = alcanza ? '' : 'Saldo insuficiente en el fondo. Pide al gerente que lo recargue o registra el pago con voucher.';
+  $('directo-confirmar').disabled = !alcanza; $('dlg-directo').showModal(); animarContadores($('directo-datos'));
 }
-$('directo-medio').onchange = () => ($('err-directo-medio').textContent = '');
 $('directo-confirmar').onclick = async () => {
-  const medio = $('directo-medio').value;
-  if (!medio) { $('err-directo-medio').textContent = 'Selecciona la tarjeta'; return; }
-  const b = $('directo-confirmar'); b.disabled = true; $('directo-error').textContent = ''; $('err-directo-medio').textContent = '';
+  const b = $('directo-confirmar'); b.disabled = true; $('directo-error').textContent = '';
   try {
-    const r = await enviarJson(`/api/pagos/${pagoActual.id}/pagar-directo`, 'POST', { medio_id: Number(medio) });
-    location.href = r.url;
+    const r = await enviarJson(`/api/pagos/${pagoActual.id}/pagar-directo`, 'POST', {});
+    $('dlg-directo').close();
+    aviso('Pago realizado', `La deuda «${r.concepto}» (${r.codigo}) se pagó por ${soles(r.monto)} con la tarjeta de la empresa.\nN.º de operación: ${r.transaccion}\nFecha y hora: ${fmtFecha(r.fecha_pago)} ${r.hora_pago}\nSaldo restante del fondo: ${soles(r.saldo)}`);
+    await refrescar();
   } catch (e) { b.disabled = false; if (!e.sesion) $('directo-error').textContent = e.red || !e.status || e.status >= 500 ? 'La operación no se completó. La deuda sigue pendiente.' : e.message; }
+};
+
+const MOVIMIENTO = { RECARGA: 'Recarga con tarjeta', PAGO: 'Pago a proveedor' };
+const ESTADO_MOV = { APROBADO: 'Aprobado', CREADO: 'En proceso', RECHAZADO: 'Rechazado', ERROR: 'No iniciado' };
+async function cargarFondo() {
+  let d;
+  try { d = await api('/api/fondo'); } catch { return; }
+  $('fondo-saldo').textContent = soles(d.saldo);
+  $('fondo-filas').innerHTML = d.movimientos.map((m) => `<tr><td>${fmtFecha(m.fecha.slice(0, 10))} ${m.fecha.slice(11)}</td><td>${MOVIMIENTO[m.tipo]}</td><td>${m.tipo === 'RECARGA' ? `${esc(m.tarjeta || '—')}${m.mp_pago_id ? ` · Op. Mercado Pago ${esc(m.mp_pago_id)}` : ''}` : `${esc(m.deuda || '—')} · ${esc(m.concepto || '')}`}</td><td class="der">${m.tipo === 'RECARGA' ? '+' : '−'} ${soles(m.monto)}</td><td>${ESTADO_MOV[m.estado] || esc(m.estado)}</td></tr>`).join('');
+  $('fondo-vacio').hidden = d.movimientos.length > 0;
+}
+$('fondo-monto').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/[^\d.]/g, ''); });
+$('fondo-recargar').onclick = async () => {
+  const b = $('fondo-recargar'); b.disabled = true;
+  ['err-fondo-medio', 'err-fondo-monto', 'fondo-error'].forEach((i) => ($(i).textContent = ''));
+  try {
+    const r = await enviarJson('/api/fondo/recargar', 'POST', { medio_id: Number($('fondo-medio').value), monto: $('fondo-monto').value.trim() });
+    location.href = r.url;
+  } catch (e) {
+    b.disabled = false;
+    if (e.sesion) return;
+    if (e.campos) { $('err-fondo-medio').textContent = e.campos.medio_id || ''; $('err-fondo-monto').textContent = e.campos.monto || ''; }
+    else $('fondo-error').textContent = e.red || !e.status ? 'No fue posible iniciar la recarga.' : e.message;
+  }
 };
 
 async function retornoMp() {
@@ -706,14 +731,15 @@ async function retornoMp() {
   const referencia = q.get('external_reference');
   if (!q.get('mp') || !referencia) return;
   history.replaceState(null, '', location.pathname);
-  if (!usuario || usuario.rol !== 'ASISTENTE') return;
+  if (!usuario || usuario.rol !== 'GERENTE') return;
+  cambiarVista('medios'); await cargarMedios();
   try {
-    const r = await enviarJson('/api/pagos/confirmar-mp', 'POST', { referencia });
-    if (r.estado === 'PAGADO') aviso('Pago realizado', `La deuda «${r.concepto}» (${r.codigo}) se pagó por ${soles(r.monto)}.\nN.º de operación: ${r.transaccion}${r.fecha_pago ? `\nFecha y hora: ${fmtFecha(r.fecha_pago)} ${r.hora_pago}` : ''}`);
-    else if (r.estado === 'RECHAZADO') aviso('Pago rechazado', `Mercado Pago no aprobó el pago de «${r.concepto}» (${r.codigo}). La deuda sigue pendiente y puedes intentarlo de nuevo.`);
-    else aviso('Pago en proceso', `Mercado Pago aún no confirma el pago de «${r.concepto}» (${r.codigo}). La deuda quedará pagada apenas se apruebe.`);
-    await refrescar();
-  } catch (e) { if (!e.sesion) aviso('Pago', e.message || 'No fue posible confirmar el pago.'); }
+    const r = await enviarJson('/api/fondo/confirmar', 'POST', { referencia });
+    if (r.estado === 'APROBADO') aviso('Recarga aprobada', `Se recargaron ${soles(r.monto)} al fondo con la tarjeta de la empresa.\nN.º de operación de Mercado Pago: ${r.operacion}\nSaldo disponible: ${soles(r.saldo)}`);
+    else if (r.estado === 'RECHAZADO') aviso('Recarga rechazada', `Mercado Pago no aprobó la recarga de ${soles(r.monto)}. El saldo no cambió.`);
+    else aviso('Recarga en proceso', `Mercado Pago aún no confirma la recarga de ${soles(r.monto)}. El saldo se actualizará apenas se apruebe.`);
+    await cargarFondo();
+  } catch (e) { if (!e.sesion) aviso('Recarga', e.message || 'No fue posible confirmar la recarga.'); }
 }
 
 // ---------- HU-07: cambiar evidencia ----------

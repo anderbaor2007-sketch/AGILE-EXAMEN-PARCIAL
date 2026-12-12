@@ -107,6 +107,11 @@
       </section>
 
       <section id="vista-medios" hidden>
+        <section class="tarjeta tabla-tarjeta" id="g-fondo"><div class="tarj-t"><h3>Fondo para pagos a proveedores</h3><small>Se recarga con la tarjeta en Mercado Pago y el asistente paga con un clic hasta agotar el saldo</small></div>
+          <div class="kpi"><small>Saldo disponible</small><b id="fondo-saldo">S/ 0.00</b></div>
+          <div class="rep-fila"><label>Tarjeta <select id="fondo-medio"></select><span class="campo-error" id="err-fondo-medio"></span></label><label>Monto a recargar (S/) <input id="fondo-monto" inputmode="decimal" autocomplete="off" placeholder="Ej. 20.00"><span class="campo-error" id="err-fondo-monto"></span></label><button id="fondo-recargar" class="btn btn-primario">Recargar con Mercado Pago</button></div>
+          <p class="error" id="fondo-error"></p>
+          <table><thead><tr><th>Fecha</th><th>Movimiento</th><th>Detalle</th><th class="der">Monto</th><th>Estado</th></tr></thead><tbody id="fondo-filas"></tbody></table><p id="fondo-vacio" class="vacio" hidden>Aún no hay movimientos en el fondo.</p></section>
         <section class="tarjeta" id="g-medios"><div class="tarj-t"><h3>Medios de pago</h3><small>Tarjetas con las que el asistente puede pagar a proveedores</small><button id="medio-nuevo" class="btn btn-primario btn-sm">＋ Agregar tarjeta</button></div>
           <div id="g-medios-f" class="mv-grid"></div><p id="g-medios-v" class="vacio" hidden>Aún no hay tarjetas configuradas.</p></section>
       </section>
@@ -157,10 +162,9 @@
   <dialog id="dlg-directo">
     <h3>Pagar al proveedor</h3>
     <dl class="datos" id="directo-datos"></dl>
-    <label>Tarjeta de la empresa <select id="directo-medio"></select><span class="campo-error" id="err-directo-medio"></span></label>
     <p class="aviso-chico" id="directo-nota"></p>
     <p class="error" id="directo-error"></p>
-    <menu><button class="btn btn-claro" data-cerrar>Cancelar</button><button class="btn btn-primario" id="directo-confirmar">Pagar con Mercado Pago</button></menu>
+    <menu><button class="btn btn-claro" data-cerrar>Cancelar</button><button class="btn btn-primario" id="directo-confirmar">Pagar</button></menu>
   </dialog>
 
   <!-- HU-03: evidencia (solo gerente) -->
