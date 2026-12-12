@@ -6,39 +6,36 @@ const push = require('../push');
 const reporte = require('../reporte');
 
 const NOMBRES = { CREDITO: 'Tarjeta de crédito', DEBITO: 'Tarjeta de débito' };
-const ALIAS = /^[\p{L}\p{N}][\p{L}\p{N} .\-]{1,38}[\p{L}\p{N}]$/u;
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
 const LIMITE_RECARGA = 500000;
 
 const vistaMedio = (m) => ({ id: m.id, tipo: m.tipo, detalle: m.detalle, alias: m.alias, activo: m.activo, referencia: `•••• ${m.identificador}`, texto: `${NOMBRES[m.detalle]} · ${m.alias}` });
 
-async function listarMedios({ usuario }) {
-  const filas = await query(`SELECT id, tipo, detalle, alias, identificador, activo FROM medios_pago WHERE tipo = 'TARJETA' ${usuario.rol === 'GERENTE' ? '' : 'AND activo'} ORDER BY activo DESC, id`);
+const RECHAZOS = {
+  cc_rejected_insufficient_amount: 'La tarjeta no tiene saldo suficiente.',
+  cc_rejected_bad_filled_security_code: 'El código de seguridad (CVV) es incorrecto.',
+  cc_rejected_bad_filled_date: 'La fecha de vencimiento es incorrecta.',
+  cc_rejected_bad_filled_card_number: 'El número de la tarjeta es incorrecto.',
+  cc_rejected_bad_filled_other: 'Revisa los datos de la tarjeta.',
+  cc_rejected_call_for_authorize: 'El banco pide autorizar el pago: comunícate con tu banco y vuelve a intentarlo.',
+  cc_rejected_card_disabled: 'La tarjeta está desactivada: actívala con tu banco.',
+  cc_rejected_high_risk: 'Mercado Pago rechazó el pago por seguridad. Prueba con otra tarjeta.',
+  cc_rejected_max_attempts: 'Se superó el número de intentos permitidos. Prueba con otra tarjeta.',
+};
+
+async function listarMedios() {
+  const filas = await query("SELECT id, tipo, detalle, alias, identificador, activo FROM medios_pago WHERE tipo = 'TARJETA' ORDER BY id DESC");
   return { status: 200, json: { medios: filas.map(vistaMedio) } };
 }
 
-async function crearMedio({ body, usuario }) {
-  const campos = {};
-  const detalle = String(body.detalle ?? '').trim();
-  const alias = String(body.alias ?? '').trim().replace(/ {2,}/g, ' ');
-  const identificador = String(body.identificador ?? '').trim();
-  if (!NOMBRES[detalle]) campos.detalle = 'Selecciona crédito o débito';
-  if (!alias) campos.alias = 'Ingresa un nombre para identificar este medio';
-  else if (!ALIAS.test(alias)) campos.alias = 'El nombre debe tener entre 3 y 40 caracteres (letras, números, espacios, punto y guion)';
-  if (!/^\d{4}$/.test(identificador)) campos.identificador = 'Ingresa solo los últimos 4 dígitos de la tarjeta';
-  if (Object.keys(campos).length) return err(400, 'Corrige los campos indicados', campos);
-  const [dup] = await query('SELECT id FROM medios_pago WHERE activo AND tipo = $1 AND detalle = $2 AND identificador = $3', ['TARJETA', detalle, identificador]);
-  if (dup) return err(409, 'Ese medio de pago ya está configurado.', { identificador: 'Ya existe un medio activo con estos datos' });
-  const [m] = await query('INSERT INTO medios_pago (tipo, detalle, alias, identificador, creado_por) VALUES ($1,$2,$3,$4,$5) RETURNING id, tipo, detalle, alias, identificador, activo', ['TARJETA', detalle, alias, identificador, usuario.id]);
-  return { status: 201, json: vistaMedio(m) };
+async function eliminarMedio({ params }) {
+  return transaccion(async (cn) => {
+    await cn.query('UPDATE pagos SET medio_pago_id = NULL WHERE medio_pago_id = $1', [params.id]);
+    await cn.query('UPDATE fondo SET medio_pago_id = NULL WHERE medio_pago_id = $1', [params.id]);
+    const { rows } = await cn.query('DELETE FROM medios_pago WHERE id = $1 RETURNING id', [params.id]);
+    return rows.length ? { status: 200, json: { ok: true } } : err(404, 'Medio de pago no encontrado');
+  });
 }
-
-const cambiarActivo = (activo) => async ({ params }) => {
-  const [m] = await query('UPDATE medios_pago SET activo = $2 WHERE id = $1 AND activo <> $2 RETURNING id', [params.id, activo]);
-  if (m) return { status: 200, json: { ok: true } };
-  const [existe] = await query('SELECT id FROM medios_pago WHERE id = $1', [params.id]);
-  return existe ? err(409, activo ? 'Este medio ya está activo.' : 'Este medio ya está desactivado.') : err(404, 'Medio de pago no encontrado');
-};
 
 const SALDO = "SELECT COALESCE(SUM(CASE WHEN tipo = 'RECARGA' THEN monto ELSE -monto END), 0)::float8 AS saldo FROM fondo WHERE estado = 'APROBADO'";
 const saldoFondo = async (cn) => (cn ? (await cn.query(SALDO)).rows : await query(SALDO))[0].saldo;
@@ -46,84 +43,50 @@ const saldoFondo = async (cn) => (cn ? (await cn.query(SALDO)).rows : await quer
 async function verFondo({ usuario }) {
   const saldo = await saldoFondo();
   if (usuario.rol !== 'GERENTE') return { status: 200, json: { saldo } };
-  const movimientos = await query(`SELECT f.id, f.tipo, f.monto::float8 AS monto, f.estado, f.mp_pago_id, to_char(f.creado_en AT TIME ZONE 'America/Lima', 'YYYY-MM-DD HH24:MI') AS fecha,
-    m.alias AS tarjeta, CASE WHEN f.pago_id IS NULL THEN NULL ELSE 'PAG-' || lpad(f.pago_id::text, 4, '0') END AS deuda, p.concepto
-    FROM fondo f LEFT JOIN medios_pago m ON m.id = f.medio_pago_id LEFT JOIN pagos p ON p.id = f.pago_id
-    WHERE f.estado <> 'CREADO' OR f.creado_en > now() - interval '1 hour' ORDER BY f.id DESC LIMIT 30`);
-  return { status: 200, json: { saldo, pasarela: pasarela.configurada(), movimientos } };
+  const movimientos = await query(`SELECT f.id, f.tipo, f.monto::float8 AS monto, f.estado, f.mp_pago_id, f.tarjeta, to_char(f.creado_en AT TIME ZONE 'America/Lima', 'YYYY-MM-DD HH24:MI') AS fecha,
+    CASE WHEN f.pago_id IS NULL THEN NULL ELSE 'PAG-' || lpad(f.pago_id::text, 4, '0') END AS deuda, p.concepto
+    FROM fondo f LEFT JOIN pagos p ON p.id = f.pago_id WHERE f.estado <> 'CREADO' ORDER BY f.id DESC LIMIT 30`);
+  return { status: 200, json: { saldo, pasarela: pasarela.configurada(), clave: process.env.MP_PUBLIC_KEY || null, correo: process.env.MP_CORREO_EMPRESA || null, movimientos } };
 }
 
-async function recargarFondo({ body, usuario, headers }) {
-  const campos = {};
+async function recargarFondo({ body, usuario }) {
   const texto = String(body.monto ?? '').trim();
   const monto = Number(texto);
-  if (!/^\d+(\.\d{1,2})?$/.test(texto) || monto < 1 || monto > LIMITE_RECARGA) campos.monto = `Ingresa un monto entre S/ 1 y S/ ${LIMITE_RECARGA.toLocaleString('es-PE')} (máx. 2 decimales)`;
-  const medioId = Number(body.medio_id);
-  const [medio] = Number.isInteger(medioId) && medioId > 0 ? await query("SELECT id, detalle, alias FROM medios_pago WHERE id = $1 AND activo AND tipo = 'TARJETA'", [medioId]) : [];
-  if (!medio) campos.medio_id = 'Selecciona una tarjeta activa';
-  if (Object.keys(campos).length) return err(400, 'Corrige los campos indicados', campos);
+  if (!/^\d+(\.\d{1,2})?$/.test(texto) || monto < 1 || monto > LIMITE_RECARGA) return err(400, 'Corrige el monto', { monto: `Ingresa un monto entre S/ 1 y S/ ${LIMITE_RECARGA.toLocaleString('es-PE')} (máx. 2 decimales)` });
   if (!pasarela.configurada()) return err(503, 'Mercado Pago aún no está configurado.');
+  const token = String(body.token ?? ''); const metodo = String(body.payment_method_id ?? '');
+  if (!token || !metodo) return err(400, 'Ingresa todos los datos de la tarjeta.');
+  const payer = body.payer || {};
+  const ident = payer.identification && payer.identification.type && payer.identification.number ? { type: String(payer.identification.type), number: String(payer.identification.number) } : undefined;
   const referencia = `REC-${crypto.randomBytes(5).toString('hex')}`;
-  const [r] = await query("INSERT INTO fondo (tipo, monto, estado, referencia, medio_pago_id, usuario_id) VALUES ('RECARGA', $1, 'CREADO', $2, $3, $4) RETURNING id", [monto, referencia, medio.id, usuario.id]);
+  const [f] = await query("INSERT INTO fondo (tipo, monto, estado, referencia, usuario_id) VALUES ('RECARGA', $1, 'CREADO', $2, $3) RETURNING id", [monto, referencia, usuario.id]);
+  let r;
   try {
-    const pref = await pasarela.crearPreferencia({ monto, titulo: 'Recarga del fondo para pagos a proveedores', referencia, medio, base: pasarela.urlBase(headers) });
-    return { status: 200, json: { ok: true, url: pref.url, referencia } };
+    r = await pasarela.crearPago({
+      transaction_amount: monto, token, installments: 1, payment_method_id: metodo, ...(body.issuer_id ? { issuer_id: Number(body.issuer_id) } : {}),
+      description: 'Recarga del fondo para pagos a proveedores', external_reference: referencia, statement_descriptor: 'CASTILLO', binary_mode: true,
+      payer: { email: String(payer.email || process.env.MP_CORREO_EMPRESA || ''), ...(ident ? { identification: ident } : {}) },
+    }, referencia);
   } catch (e) {
-    await query("UPDATE fondo SET estado = 'ERROR' WHERE id = $1", [r.id]);
+    await query("UPDATE fondo SET estado = 'ERROR' WHERE id = $1", [f.id]);
     console.error('Mercado Pago:', e.message);
-    return err(502, `No fue posible iniciar la recarga en Mercado Pago: ${e.message}`);
+    return err(502, `Mercado Pago no procesó la recarga: ${e.message}`);
   }
-}
-
-async function aplicarRecarga(referencia, mp) {
+  const aprobado = r.status === 'approved' && r.currency_id === 'PEN' && Math.abs(Number(r.transaction_amount) - monto) < 0.005;
+  if (!aprobado) {
+    await query("UPDATE fondo SET estado = 'RECHAZADO', mp_pago_id = $2 WHERE id = $1", [f.id, r.id ? String(r.id) : null]);
+    return err(402, `Recarga rechazada. ${RECHAZOS[r.status_detail] || `Mercado Pago no aprobó el pago (${r.status_detail || r.status}).`}`);
+  }
+  const detalle = r.payment_type_id === 'debit_card' ? 'DEBITO' : 'CREDITO';
+  const ultimos = String((r.card && r.card.last_four_digits) || '0000');
+  const titular = String((r.card && r.card.cardholder && r.card.cardholder.name) || 'Tarjeta de la empresa').slice(0, 40);
   return transaccion(async (cn) => {
-    const [f] = (await cn.query("SELECT * FROM fondo WHERE referencia = $1 AND tipo = 'RECARGA' FOR UPDATE", [referencia])).rows;
-    if (!f) return null;
-    const vista = async (estado) => ({ estado, monto: Number(f.monto), operacion: f.mp_pago_id || (mp.id ? String(mp.id) : null), saldo: await saldoFondo(cn) });
-    if (f.estado === 'APROBADO') return vista('APROBADO');
-    if (mp.status === 'approved' && mp.currency_id === 'PEN' && Math.abs(Number(mp.transaction_amount) - Number(f.monto)) < 0.005) {
-      await cn.query("UPDATE fondo SET estado = 'APROBADO', mp_pago_id = $2 WHERE id = $1", [f.id, String(mp.id)]);
-      return vista('APROBADO');
-    }
-    if (mp.status === 'rejected' || mp.status === 'cancelled') {
-      await cn.query("UPDATE fondo SET estado = 'RECHAZADO', mp_pago_id = $2 WHERE id = $1 AND estado = 'CREADO'", [f.id, String(mp.id)]);
-      return vista('RECHAZADO');
-    }
-    return vista('PENDIENTE');
+    let [m] = (await cn.query("SELECT id FROM medios_pago WHERE tipo = 'TARJETA' AND detalle = $1 AND identificador = $2", [detalle, ultimos])).rows;
+    if (!m) [m] = (await cn.query("INSERT INTO medios_pago (tipo, detalle, alias, identificador, creado_por) VALUES ('TARJETA', $1, $2, $3, $4) RETURNING id", [detalle, titular, ultimos, usuario.id])).rows;
+    const tarjeta = `${NOMBRES[detalle]} •••• ${ultimos}`;
+    await cn.query("UPDATE fondo SET estado = 'APROBADO', mp_pago_id = $2, medio_pago_id = $3, tarjeta = $4, detalle = $5 WHERE id = $1", [f.id, String(r.id), m.id, tarjeta, detalle]);
+    return { status: 200, json: { estado: 'APROBADO', monto, operacion: String(r.id), tarjeta, saldo: await saldoFondo(cn) } };
   });
-}
-
-async function consultarRecarga(referencia) {
-  const pagos = await pasarela.buscarPagos(referencia);
-  const elegido = pagos.find((x) => x.status === 'approved') || pagos.find((x) => x.status === 'rejected' || x.status === 'cancelled') || pagos[0];
-  return aplicarRecarga(referencia, elegido || { status: 'pending' });
-}
-
-async function confirmarRecarga({ body }) {
-  const referencia = String(body.referencia ?? '');
-  const [f] = await query("SELECT id FROM fondo WHERE referencia = $1 AND tipo = 'RECARGA'", [referencia]);
-  if (!f) return err(404, 'No se encontró la recarga a confirmar.');
-  try {
-    return { status: 200, json: await consultarRecarga(referencia) };
-  } catch (e) {
-    console.error('Mercado Pago:', e.message);
-    return err(502, 'No fue posible confirmar la recarga con Mercado Pago. Se confirmará sola en unos minutos.');
-  }
-}
-
-async function webhookMp({ query: qs, body }) {
-  const tema = body.type || body.topic || qs.get('type') || qs.get('topic');
-  const id = (body.data && body.data.id) || qs.get('data.id') || qs.get('id');
-  if (tema !== 'payment' || !id) return { status: 200, json: { ok: true } };
-  try {
-    const mp = await pasarela.obtenerPago(id);
-    if (mp.external_reference) await aplicarRecarga(mp.external_reference, mp);
-    return { status: 200, json: { ok: true } };
-  } catch (e) {
-    if (e.status === 404) return { status: 200, json: { ok: true } };
-    console.error('Webhook Mercado Pago:', e.message);
-    return { status: 502, json: { error: 'No procesado' } };
-  }
 }
 
 async function pagarDirecto({ params, usuario }) {
@@ -137,14 +100,13 @@ async function pagarDirecto({ params, usuario }) {
     if (p.congelado) return err(409, 'Este pago está congelado por el gerente. No se puede pagar hasta que lo descongele.');
     const saldo = await saldoFondo(cn);
     if (saldo + 0.005 < p.monto) return err(409, `Saldo insuficiente: el fondo tiene S/ ${saldo.toFixed(2)} y la deuda es de S/ ${p.monto.toFixed(2)}. Pide al gerente que recargue el fondo.`);
-    const [m] = (await cn.query("SELECT m.id, m.detalle, m.alias FROM fondo f JOIN medios_pago m ON m.id = f.medio_pago_id WHERE f.tipo = 'RECARGA' AND f.estado = 'APROBADO' ORDER BY f.id DESC LIMIT 1")).rows;
-    if (!m) return err(409, 'El fondo no tiene una recarga aprobada.');
-    const [mov] = (await cn.query("INSERT INTO fondo (tipo, monto, estado, medio_pago_id, pago_id, usuario_id) VALUES ('PAGO', $1, 'APROBADO', $2, $3, $4) RETURNING id", [p.monto, m.id, p.id, usuario.id])).rows;
+    const [t] = (await cn.query("SELECT medio_pago_id, tarjeta, detalle FROM fondo WHERE tipo = 'RECARGA' AND estado = 'APROBADO' ORDER BY id DESC LIMIT 1")).rows;
+    const [mov] = (await cn.query("INSERT INTO fondo (tipo, monto, estado, medio_pago_id, tarjeta, detalle, pago_id, usuario_id) VALUES ('PAGO', $1, 'APROBADO', $2, $3, $4, $5, $6) RETURNING id", [p.monto, t.medio_pago_id, t.tarjeta, t.detalle, p.id, usuario.id])).rows;
     const transaccion_id = `FONDO-${String(mov.id).padStart(5, '0')}`;
     const fecha = hoy(); const hora = horaAhora();
     await cn.query(`UPDATE pagos SET estado = 'PAGADO', fecha_pago = $2, hora_pago = $3, comentario = $4, pagado_por = $5, metodo_pago = 'TARJETA', metodo_detalle = $6,
-      medio_pago_id = $7, transaccion_id = $8, mora_pagada = 0 WHERE id = $1`, [p.id, fecha, hora, `Pago directo con el fondo de la tarjeta ${m.alias}`, usuario.id, m.detalle, m.id, transaccion_id]);
-    return { status: 200, json: { codigo: p.codigo, concepto: p.concepto, monto: p.monto, transaccion: transaccion_id, fecha_pago: fecha, hora_pago: hora, saldo: Math.round((saldo - p.monto) * 100) / 100 } };
+      medio_pago_id = $7, transaccion_id = $8, mora_pagada = 0 WHERE id = $1`, [p.id, fecha, hora, `Pago directo con el fondo de la ${t.tarjeta || 'tarjeta de la empresa'}`, usuario.id, t.detalle, t.medio_pago_id, transaccion_id]);
+    return { status: 200, json: { codigo: p.codigo, concepto: p.concepto, monto: p.monto, transaccion: transaccion_id, fecha_pago: fecha, hora_pago: hora, saldo: Math.round((saldo - p.monto) * 100) / 100, tarjeta: t.tarjeta } };
   });
 }
 
@@ -203,4 +165,4 @@ async function quitarAvisos({ body }) {
   return { status: 200, json: { ok: true } };
 }
 
-module.exports = { listarMedios, crearMedio, activarMedio: cambiarActivo(true), desactivarMedio: cambiarActivo(false), verFondo, recargarFondo, confirmarRecarga, pagarDirecto, webhookMp, graficoAnual, graficoMes, enviarReporte, descargarReporte, claveAvisos, suscribirAvisos, quitarAvisos };
+module.exports = { listarMedios, eliminarMedio, verFondo, recargarFondo, pagarDirecto, graficoAnual, graficoMes, enviarReporte, descargarReporte, claveAvisos, suscribirAvisos, quitarAvisos };

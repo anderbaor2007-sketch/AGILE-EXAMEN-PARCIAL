@@ -152,6 +152,8 @@ CREATE TABLE IF NOT EXISTS fondo (
   mp_pago_id    TEXT,
   creado_en     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE fondo ADD COLUMN IF NOT EXISTS tarjeta TEXT;
+ALTER TABLE fondo ADD COLUMN IF NOT EXISTS detalle TEXT;
 
 CREATE TABLE IF NOT EXISTS suscripciones_push (
   id         SERIAL PRIMARY KEY,

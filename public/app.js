@@ -35,6 +35,7 @@ const enviarArchivos = (url, archivos, extra = {}) => { const lista = [...archiv
 
 function aviso(titulo, texto, extra) {
   $('msg-titulo').textContent = titulo; $('msg-texto').textContent = texto;
+  $('msg-ok').textContent = (extra && extra.cerrar) || 'Aceptar';
   const b = $('msg-extra'); b.hidden = !extra; if (extra) { b.textContent = extra.texto; b.onclick = () => { $('dlg-msg').close(); extra.accion(); }; }
   $('dlg-msg').showModal();
 }
@@ -323,42 +324,20 @@ function tarjetaMedio({ detalle, alias, referencia, activo = true }) {
   const clase = `${detalle ? detalle.toLowerCase() : ''}${activo ? '' : ' off'}`;
   return `<div class="mv-card mv-tarjeta ${clase}"><div class="mv-fila"><span class="mv-chip"></span><span>${detalle ? MARCAS[detalle] : 'Tarjeta'}</span></div><div class="mv-num">${referencia}</div><div class="mv-fila"><span>${esc(alias || 'Nombre de la tarjeta')}</span><span>Tarjeta</span></div></div>`;
 }
-function pintarMedioVista(anim) {
-  $('medio-vista').className = anim ? 'mv mv-anim' : 'mv';
-  $('medio-vista').innerHTML = tarjetaMedio({ detalle: $('medio-detalle').value, alias: $('medio-alias').value.trim(), referencia: `•••• •••• •••• ${$('medio-ident').value.padEnd(4, '•')}` });
-}
 async function cargarMedios() {
   let d;
   try { d = await api('/api/medios-pago'); } catch { return; }
-  $('g-medios-f').innerHTML = d.medios.map((m) => `<div class="mv-item">${tarjetaMedio(m)}<div class="mv-pie"><span>${m.activo ? 'Activo' : 'Desactivado'}</span><label class="mv-sw" title="${m.activo ? 'Desactivar' : 'Activar'}"><input type="checkbox" data-medio="${m.id}" ${m.activo ? 'checked' : ''}><span></span></label></div></div>`).join('');
+  $('g-medios-f').innerHTML = d.medios.map((m) => `<div class="mv-item">${tarjetaMedio(m)}<div class="mv-pie"><span>${esc(m.texto.split(' · ')[0])}</span><button class="btn btn-claro btn-sm" data-borrar-medio="${m.id}">Eliminar</button></div></div>`).join('');
   $('g-medios-v').hidden = d.medios.length > 0;
-  const activas = d.medios.filter((m) => m.activo);
-  $('fondo-medio').innerHTML = activas.length ? activas.map((m) => `<option value="${m.id}">${esc(m.texto)}</option>`).join('') : '<option value="">Primero agrega una tarjeta</option>';
-  await cargarFondo();
-  $('g-medios-f').querySelectorAll('[data-medio]').forEach((c) => (c.onchange = async () => {
-    c.disabled = true;
-    try { await enviarJson(`/api/medios-pago/${c.dataset.medio}/${c.checked ? 'activar' : 'desactivar'}`, 'POST', {}); await cargarMedios(); }
-    catch (e) { if (!e.sesion) aviso('Medios de pago', e.message); c.checked = !c.checked; c.disabled = false; }
+  $('g-medios-f').querySelectorAll('[data-borrar-medio]').forEach((b) => (b.onclick = () => {
+    const m = d.medios.find((x) => String(x.id) === b.dataset.borrarMedio);
+    aviso('Eliminar tarjeta', `¿Eliminar la ${m.texto.split(' · ')[0].toLowerCase()} ${m.referencia} de ${m.alias}? El historial de pagos y del fondo se conserva.`, { texto: 'Sí, eliminar', cerrar: 'Cancelar', accion: async () => {
+      try { await enviarJson(`/api/medios-pago/${m.id}`, 'DELETE', {}); toast('Tarjeta eliminada.'); await cargarMedios(); }
+      catch (e) { if (!e.sesion) aviso('Eliminar tarjeta', e.message); }
+    } });
   }));
+  await cargarFondo();
 }
-$('medio-nuevo').onclick = () => {
-  ['medio-detalle', 'medio-alias', 'medio-ident'].forEach((i) => ($(i).value = ''));
-  pintarMedioVista(true); limpiarErrores($('dlg-medio')); $('medio-error').textContent = ''; $('dlg-medio').showModal();
-};
-$('medio-detalle').onchange = () => pintarMedioVista(true);
-$('medio-alias').addEventListener('input', () => pintarMedioVista(false));
-$('medio-ident').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); pintarMedioVista(false); });
-$('medio-guardar').onclick = async () => {
-  const b = $('medio-guardar'); b.disabled = true; limpiarErrores($('dlg-medio')); $('medio-error').textContent = '';
-  try {
-    const m = await enviarJson('/api/medios-pago', 'POST', { detalle: $('medio-detalle').value, alias: $('medio-alias').value, identificador: $('medio-ident').value });
-    $('dlg-medio').close(); toast(`Tarjeta «${m.alias}» agregada.`); await cargarMedios();
-  } catch (e) {
-    if (e.sesion) return;
-    if (e.campos) document.querySelectorAll('#dlg-medio [data-err]').forEach((x) => (x.textContent = e.campos[x.dataset.err] || ''));
-    $('medio-error').textContent = e.campos ? 'Corrige los campos indicados.' : 'No fue posible guardar la tarjeta.';
-  } finally { b.disabled = false; }
-};
 
 const mesActualIso = () => fechaLima().slice(0, 7);
 function enlazarReporte() {
@@ -711,36 +690,40 @@ async function cargarFondo() {
   $('fondo-filas').innerHTML = d.movimientos.map((m) => `<tr><td>${fmtFecha(m.fecha.slice(0, 10))} ${m.fecha.slice(11)}</td><td>${MOVIMIENTO[m.tipo]}</td><td>${m.tipo === 'RECARGA' ? `${esc(m.tarjeta || '—')}${m.mp_pago_id ? ` · Op. Mercado Pago ${esc(m.mp_pago_id)}` : ''}` : `${esc(m.deuda || '—')} · ${esc(m.concepto || '')}`}</td><td class="der">${m.tipo === 'RECARGA' ? '+' : '−'} ${soles(m.monto)}</td><td>${ESTADO_MOV[m.estado] || esc(m.estado)}</td></tr>`).join('');
   $('fondo-vacio').hidden = d.movimientos.length > 0;
 }
-$('fondo-monto').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/[^\d.]/g, ''); });
+let mpSdk = null; let ladrillo = null;
+const montoRecarga = () => { const t = $('recarga-monto').value.trim(); return /^\d+(\.\d{1,2})?$/.test(t) && Number(t) >= 1 && Number(t) <= 500000 ? Number(t) : null; };
+$('dlg-recarga').addEventListener('close', () => { if (ladrillo) { ladrillo.unmount(); ladrillo = null; } });
+$('recarga-monto').addEventListener('input', (e) => {
+  e.target.value = e.target.value.replace(/[^\d.]/g, ''); $('err-recarga-monto').textContent = '';
+  const n = montoRecarga(); if (n && ladrillo) ladrillo.update({ amount: n });
+});
 $('fondo-recargar').onclick = async () => {
-  const b = $('fondo-recargar'); b.disabled = true;
-  ['err-fondo-medio', 'err-fondo-monto', 'fondo-error'].forEach((i) => ($(i).textContent = ''));
-  try {
-    const r = await enviarJson('/api/fondo/recargar', 'POST', { medio_id: Number($('fondo-medio').value), monto: $('fondo-monto').value.trim() });
-    location.href = r.url;
-  } catch (e) {
-    b.disabled = false;
-    if (e.sesion) return;
-    if (e.campos) { $('err-fondo-medio').textContent = e.campos.medio_id || ''; $('err-fondo-monto').textContent = e.campos.monto || ''; }
-    else $('fondo-error').textContent = e.red || !e.status ? 'No fue posible iniciar la recarga.' : e.message;
-  }
+  let d;
+  try { d = await api('/api/fondo'); } catch (e) { if (!e.sesion) aviso('Recargar fondo', 'No fue posible consultar el fondo.'); return; }
+  if (!d.pasarela || typeof MercadoPago === 'undefined') return aviso('Recargar fondo', 'Mercado Pago aún no está configurado en el sistema.');
+  mpSdk = mpSdk || new MercadoPago(d.clave, { locale: 'es-PE' });
+  $('recarga-monto').value = ''; $('err-recarga-monto').textContent = ''; $('recarga-error').textContent = '';
+  $('dlg-recarga').showModal();
+  ladrillo = await mpSdk.bricks().create('cardPayment', 'recarga-brick', {
+    initialization: { amount: 1, ...(d.correo ? { payer: { email: d.correo } } : {}) },
+    customization: { paymentMethods: { minInstallments: 1, maxInstallments: 1, types: { excluded: ['prepaid-card'] } }, visual: { texts: { formSubmit: 'Recargar fondo' } } },
+    callbacks: {
+      onReady: () => {},
+      onError: (e) => console.error(e),
+      onSubmit: (datos) => new Promise((ok, mal) => {
+        $('recarga-error').textContent = '';
+        const monto = montoRecarga();
+        if (!monto) { $('err-recarga-monto').textContent = 'Ingresa un monto entre S/ 1 y S/ 500 000 (máx. 2 decimales)'; return mal(); }
+        enviarJson('/api/fondo/recargar', 'POST', { ...datos, monto: String(monto) }).then((r) => {
+          ok(); $('dlg-recarga').close();
+          aviso('Recarga aprobada', `Se recargaron ${soles(r.monto)} al fondo con la ${r.tarjeta}.\nN.º de operación de Mercado Pago: ${r.operacion}\nSaldo disponible: ${soles(r.saldo)}`);
+          cargarMedios();
+        }).catch((e) => { if (!e.sesion) $('recarga-error').textContent = e.campos && e.campos.monto ? e.campos.monto : e.message || 'No fue posible recargar el fondo.'; mal(); });
+      }),
+    },
+  });
 };
 
-async function retornoMp() {
-  const q = new URLSearchParams(location.search);
-  const referencia = q.get('external_reference');
-  if (!q.get('mp') || !referencia) return;
-  history.replaceState(null, '', location.pathname);
-  if (!usuario || usuario.rol !== 'GERENTE') return;
-  cambiarVista('medios'); await cargarMedios();
-  try {
-    const r = await enviarJson('/api/fondo/confirmar', 'POST', { referencia });
-    if (r.estado === 'APROBADO') aviso('Recarga aprobada', `Se recargaron ${soles(r.monto)} al fondo con la tarjeta de la empresa.\nN.º de operación de Mercado Pago: ${r.operacion}\nSaldo disponible: ${soles(r.saldo)}`);
-    else if (r.estado === 'RECHAZADO') aviso('Recarga rechazada', `Mercado Pago no aprobó la recarga de ${soles(r.monto)}. El saldo no cambió.`);
-    else aviso('Recarga en proceso', `Mercado Pago aún no confirma la recarga de ${soles(r.monto)}. El saldo se actualizará apenas se apruebe.`);
-    await cargarFondo();
-  } catch (e) { if (!e.sesion) aviso('Recarga', e.message || 'No fue posible confirmar la recarga.'); }
-}
 
 // ---------- HU-07: cambiar evidencia ----------
 function abrirCambiar(p) {
@@ -774,4 +757,4 @@ $('cambiar-confirmar').onclick = async () => {
   finally { b.disabled = false; }
 };
 
-iniciar().then(retornoMp);
+iniciar();

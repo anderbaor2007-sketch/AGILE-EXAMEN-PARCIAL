@@ -107,13 +107,11 @@
       </section>
 
       <section id="vista-medios" hidden>
-        <section class="tarjeta tabla-tarjeta" id="g-fondo"><div class="tarj-t"><h3>Fondo para pagos a proveedores</h3><small>Se recarga con la tarjeta en Mercado Pago y el asistente paga con un clic hasta agotar el saldo</small></div>
-          <div class="kpi"><small>Saldo disponible</small><b id="fondo-saldo">S/ 0.00</b></div>
-          <div class="rep-fila"><label>Tarjeta <select id="fondo-medio"></select><span class="campo-error" id="err-fondo-medio"></span></label><label>Monto a recargar (S/) <input id="fondo-monto" inputmode="decimal" autocomplete="off" placeholder="Ej. 20.00"><span class="campo-error" id="err-fondo-monto"></span></label><button id="fondo-recargar" class="btn btn-primario">Recargar con Mercado Pago</button></div>
-          <p class="error" id="fondo-error"></p>
+        <section class="tarjeta tabla-tarjeta" id="g-fondo"><div class="tarj-t"><h3>Fondo para pagos a proveedores</h3><small>Se recarga ingresando todos los datos de la tarjeta y el asistente paga con un clic hasta agotar el saldo</small></div>
+          <div class="rep-fila"><div class="kpi"><small>Saldo disponible</small><b id="fondo-saldo">S/ 0.00</b></div><button id="fondo-recargar" class="btn btn-primario">＋ Recargar fondo con tarjeta</button></div>
           <table><thead><tr><th>Fecha</th><th>Movimiento</th><th>Detalle</th><th class="der">Monto</th><th>Estado</th></tr></thead><tbody id="fondo-filas"></tbody></table><p id="fondo-vacio" class="vacio" hidden>Aún no hay movimientos en el fondo.</p></section>
-        <section class="tarjeta" id="g-medios"><div class="tarj-t"><h3>Medios de pago</h3><small>Tarjetas con las que el asistente puede pagar a proveedores</small><button id="medio-nuevo" class="btn btn-primario btn-sm">＋ Agregar tarjeta</button></div>
-          <div id="g-medios-f" class="mv-grid"></div><p id="g-medios-v" class="vacio" hidden>Aún no hay tarjetas configuradas.</p></section>
+        <section class="tarjeta" id="g-medios"><div class="tarj-t"><h3>Tarjetas registradas</h3><small>Se registran solas al recargar el fondo; el sistema solo guarda los últimos 4 dígitos</small></div>
+          <div id="g-medios-f" class="mv-grid"></div><p id="g-medios-v" class="vacio" hidden>Aún no hay tarjetas registradas.</p></section>
       </section>
 
       <section id="vista-reporte" hidden>
@@ -148,15 +146,13 @@
     <menu><button class="btn btn-claro" data-cerrar>Cancelar</button><button class="btn btn-primario" id="cong-confirmar"></button></menu>
   </dialog>
 
-  <dialog id="dlg-medio">
-    <h3>Agregar tarjeta</h3>
-    <div id="medio-vista" class="mv"></div>
-    <label>Tipo de tarjeta <select id="medio-detalle"><option value="">Selecciona…</option><option value="CREDITO">Crédito</option><option value="DEBITO">Débito</option></select><span class="campo-error" data-err="detalle"></span></label>
-    <label>Nombre para identificarlo <input id="medio-alias" maxlength="40" autocomplete="off" placeholder="Ej. Visa de la empresa"><span class="campo-error" data-err="alias"></span></label>
-    <label>Últimos 4 dígitos de la tarjeta <input id="medio-ident" inputmode="numeric" maxlength="4" autocomplete="off"><span class="campo-error" data-err="identificador"></span></label>
-    <p class="aviso-chico">Por seguridad el sistema no guarda números de tarjeta completos ni claves: solo los últimos 4 dígitos para identificarla.</p>
-    <p class="error" id="medio-error"></p>
-    <menu><button class="btn btn-claro" data-cerrar>Cancelar</button><button class="btn btn-primario" id="medio-guardar">Guardar tarjeta</button></menu>
+  <dialog id="dlg-recarga" class="ancho">
+    <h3>Recargar fondo con tarjeta</h3>
+    <label>Monto a recargar (S/) <input id="recarga-monto" inputmode="decimal" autocomplete="off" placeholder="Ej. 20.00"><span class="campo-error" id="err-recarga-monto"></span></label>
+    <p class="aviso-chico">Ingresa todos los datos de la tarjeta: número, vencimiento, CVV, titular y documento. Van cifrados directo a Mercado Pago; el sistema solo guarda los últimos 4 dígitos.</p>
+    <div id="recarga-brick"></div>
+    <p class="error" id="recarga-error"></p>
+    <menu><button class="btn btn-claro" data-cerrar>Cancelar</button></menu>
   </dialog>
 
   <dialog id="dlg-directo">
@@ -299,6 +295,7 @@
     </div>
   </dialog>
 
+  <script src="https://sdk.mercadopago.com/js/v2"></script>
   <script src="app.js"></script>
 </body>
 </html>

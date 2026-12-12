@@ -24,14 +24,11 @@ const RUTAS = [
   ['PUT',  /^\/api\/pagos\/(?<id>\d+)\/evidencia$/,   'ASISTENTE', h.cambiarEvidencia], // HU-07
   ['GET',  /^\/api\/pagos\/(?<id>\d+)\/evidencias$/,  'GERENTE',   h.infoEvidencias],   // HU-03
   ['GET',  /^\/api\/evidencias\/(?<id>\d+)$/,         'GERENTE',   h.verArchivo],       // HU-03 (ver/descargar)
-  ['GET',  /^\/api\/medios-pago$/,                    null,        g.listarMedios],
-  ['POST', /^\/api\/medios-pago$/,                    'GERENTE',   g.crearMedio],
-  ['POST', /^\/api\/medios-pago\/(?<id>\d+)\/activar$/,    'GERENTE',   g.activarMedio],
-  ['POST', /^\/api\/medios-pago\/(?<id>\d+)\/desactivar$/, 'GERENTE',   g.desactivarMedio],
+  ['GET',  /^\/api\/medios-pago$/,                    'GERENTE',   g.listarMedios],
+  ['DELETE', /^\/api\/medios-pago\/(?<id>\d+)$/,     'GERENTE',   g.eliminarMedio],
   ['POST', /^\/api\/pagos\/(?<id>\d+)\/pagar-directo$/,    'ASISTENTE', g.pagarDirecto],
   ['GET',  /^\/api\/fondo$/,                          null,        g.verFondo],
   ['POST', /^\/api\/fondo\/recargar$/,                 'GERENTE',   g.recargarFondo],
-  ['POST', /^\/api\/fondo\/confirmar$/,                'GERENTE',   g.confirmarRecarga],
   ['GET',  /^\/api\/graficos\/anual$/,               'GERENTE',   g.graficoAnual],
   ['GET',  /^\/api\/graficos\/mes$/,                 'GERENTE',   g.graficoMes],
   ['POST', /^\/api\/reportes\/mensual$/,             'GERENTE',   g.enviarReporte],
@@ -93,13 +90,6 @@ async function manejar(req, res) {
     return responder(res, 200, r.usuario, { 'Set-Cookie': `token=${encodeURIComponent(r.token)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=28800` });
   }
   if (req.method === 'POST' && url.pathname === '/api/logout') return responder(res, 200, { ok: true }, { 'Set-Cookie': 'token=; HttpOnly; Path=/; Max-Age=0' });
-
-  if (req.method === 'POST' && url.pathname === '/api/mercadopago/webhook') {
-    let b = {};
-    try { b = JSON.parse((await leerCuerpo(req, 100_000)).toString() || '{}'); } catch {}
-    const r = await g.webhookMp({ query: url.searchParams, body: b });
-    return responder(res, r.status, r.json);
-  }
 
   const usuario = await auth.usuarioDe(req);
   if (!usuario) return responder(res, 401, { error: 'Inicia sesión' });
