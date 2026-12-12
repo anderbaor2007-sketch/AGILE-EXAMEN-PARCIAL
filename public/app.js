@@ -429,6 +429,7 @@ const btnVer = (id) => `<button class="btn btn-claro btn-sm" data-ver="${id}">Ve
 function botonesPago(p) {
   if (usuario.rol === 'GERENTE') return `<div class="acc-col">${p.congelado ? '<span class="nota-cong">❄ Congelado</span>' : ''}${btnVer(p.id)}</div>`;
   if (p.congelado) return `<div class="acc-col"><span class="nota-cong">❄ Congelado por el gerente</span>${btnVer(p.id)}</div>`;
+  if (p.estado === 'PENDIENTE' && p.categoria === 'Proveedores') return `<div class="acc-col"><button class="btn btn-primario btn-sm" data-directo="${p.id}">Pagar ahora</button><button class="btn btn-claro btn-sm" data-pagar="${p.id}">Con voucher</button>${btnVer(p.id)}</div>`;
   if (p.estado === 'PENDIENTE') return `<div class="acc-col"><button class="btn btn-primario btn-sm" data-pagar="${p.id}">Registrar pago</button>${btnVer(p.id)}</div>`;
   return `<div class="acc-col"><button class="btn btn-claro btn-sm" data-cambiar="${p.id}">Cambiar evidencia</button><small>Cambios: ${p.intentos_usados}/3</small>${btnVer(p.id)}</div>`;
 }
@@ -504,6 +505,7 @@ function avisoAlIngresar(d) {
 function enlazarAcciones(raiz) {
   raiz.querySelectorAll('[data-pagar]').forEach((b) => (b.onclick = () => abrirPagar(buscarPago(b.dataset.pagar))));
   raiz.querySelectorAll('[data-ver]').forEach((b) => (b.onclick = () => abrirDetalle(b.dataset.ver)));
+  raiz.querySelectorAll('[data-directo]').forEach((b) => (b.onclick = () => abrirDirecto(buscarPago(b.dataset.directo))));
   raiz.querySelectorAll('[data-cambiar]').forEach((b) => (b.onclick = () => abrirCambiar(buscarPago(b.dataset.cambiar))));
 }
 const buscarPago = (id) => pagosMes.find((x) => String(x.id) === id) || pagosVencer.find((x) => String(x.id) === id);
@@ -678,6 +680,42 @@ $('pagar-confirmar').onclick = async () => {
   } finally { b.disabled = false; }
 };
 
+async function abrirDirecto(p) {
+  let d;
+  try { d = await api('/api/medios-pago'); } catch (e) { if (!e.sesion) aviso('Pagar desde el sistema', 'No fue posible consultar los medios de pago.'); return; }
+  if (!d.pasarela) return aviso('Pagar desde el sistema', 'Mercado Pago aún no está configurado en el sistema. Mientras tanto puedes registrar el pago con voucher.');
+  if (!d.medios.length) return aviso('Pagar desde el sistema', 'El administrador aún no configuró una tarjeta de la empresa. Mientras tanto puedes registrar el pago con voucher.');
+  pagoActual = p; $('directo-datos').innerHTML = datosPago(p);
+  $('directo-medio').innerHTML = '<option value="">Selecciona…</option>' + d.medios.map((m) => `<option value="${m.id}">${esc(m.texto)}</option>`).join('');
+  $('directo-nota').textContent = 'Se abrirá Mercado Pago: ingresa con la cuenta de la empresa y paga con la tarjeta elegida. Al terminar volverás aquí y la deuda quedará pagada.';
+  $('err-directo-medio').textContent = ''; $('directo-error').textContent = ''; $('dlg-directo').showModal(); animarContadores($('directo-datos'));
+}
+$('directo-medio').onchange = () => ($('err-directo-medio').textContent = '');
+$('directo-confirmar').onclick = async () => {
+  const medio = $('directo-medio').value;
+  if (!medio) { $('err-directo-medio').textContent = 'Selecciona la tarjeta'; return; }
+  const b = $('directo-confirmar'); b.disabled = true; $('directo-error').textContent = ''; $('err-directo-medio').textContent = '';
+  try {
+    const r = await enviarJson(`/api/pagos/${pagoActual.id}/pagar-directo`, 'POST', { medio_id: Number(medio) });
+    location.href = r.url;
+  } catch (e) { b.disabled = false; if (!e.sesion) $('directo-error').textContent = e.red || !e.status || e.status >= 500 ? 'La operación no se completó. La deuda sigue pendiente.' : e.message; }
+};
+
+async function retornoMp() {
+  const q = new URLSearchParams(location.search);
+  const referencia = q.get('external_reference');
+  if (!q.get('mp') || !referencia) return;
+  history.replaceState(null, '', location.pathname);
+  if (!usuario || usuario.rol !== 'ASISTENTE') return;
+  try {
+    const r = await enviarJson('/api/pagos/confirmar-mp', 'POST', { referencia });
+    if (r.estado === 'PAGADO') aviso('Pago realizado', `La deuda «${r.concepto}» (${r.codigo}) se pagó por ${soles(r.monto)}.\nN.º de operación: ${r.transaccion}${r.fecha_pago ? `\nFecha y hora: ${fmtFecha(r.fecha_pago)} ${r.hora_pago}` : ''}`);
+    else if (r.estado === 'RECHAZADO') aviso('Pago rechazado', `Mercado Pago no aprobó el pago de «${r.concepto}» (${r.codigo}). La deuda sigue pendiente y puedes intentarlo de nuevo.`);
+    else aviso('Pago en proceso', `Mercado Pago aún no confirma el pago de «${r.concepto}» (${r.codigo}). La deuda quedará pagada apenas se apruebe.`);
+    await refrescar();
+  } catch (e) { if (!e.sesion) aviso('Pago', e.message || 'No fue posible confirmar el pago.'); }
+}
+
 // ---------- HU-07: cambiar evidencia ----------
 function abrirCambiar(p) {
   pagoActual = p; const usados = p.intentos_usados || 0; const rest = 3 - usados;
@@ -710,4 +748,4 @@ $('cambiar-confirmar').onclick = async () => {
   finally { b.disabled = false; }
 };
 
-iniciar();
+iniciar().then(retornoMp);

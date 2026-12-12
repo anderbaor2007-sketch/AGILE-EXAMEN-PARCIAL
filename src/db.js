@@ -136,10 +136,21 @@ CREATE TABLE IF NOT EXISTS medios_pago (
   creado_en     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE pagos ADD COLUMN IF NOT EXISTS medio_pago_id  INT REFERENCES medios_pago(id);
-DROP TABLE IF EXISTS cobros_mp;
-ALTER TABLE pagos DROP COLUMN IF EXISTS transaccion_id;
+ALTER TABLE pagos ADD COLUMN IF NOT EXISTS transaccion_id TEXT;
 UPDATE pagos SET medio_pago_id = NULL WHERE medio_pago_id IN (SELECT id FROM medios_pago WHERE tipo <> 'TARJETA');
 DELETE FROM medios_pago WHERE tipo <> 'TARJETA';
+CREATE TABLE IF NOT EXISTS cobros_mp (
+  id             SERIAL PRIMARY KEY,
+  pago_id        INT NOT NULL REFERENCES pagos(id) ON DELETE CASCADE,
+  medio_pago_id  INT REFERENCES medios_pago(id),
+  usuario_id     INT REFERENCES usuarios(id),
+  referencia     TEXT NOT NULL UNIQUE,
+  preferencia_id TEXT,
+  monto          NUMERIC(14,2) NOT NULL,
+  estado         TEXT NOT NULL DEFAULT 'CREADO',
+  mp_pago_id     TEXT,
+  creado_en      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 CREATE TABLE IF NOT EXISTS suscripciones_push (
   id         SERIAL PRIMARY KEY,
