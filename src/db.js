@@ -140,20 +140,14 @@ ALTER TABLE pagos ADD COLUMN IF NOT EXISTS transaccion_id TEXT;
 UPDATE pagos SET medio_pago_id = NULL WHERE medio_pago_id IN (SELECT id FROM medios_pago WHERE tipo <> 'TARJETA');
 DELETE FROM medios_pago WHERE tipo <> 'TARJETA';
 DROP TABLE IF EXISTS cobros_mp;
-CREATE TABLE IF NOT EXISTS fondo (
-  id            SERIAL PRIMARY KEY,
-  tipo          TEXT NOT NULL CHECK (tipo IN ('RECARGA','PAGO')),
-  monto         NUMERIC(14,2) NOT NULL CHECK (monto > 0),
-  estado        TEXT NOT NULL,
-  referencia    TEXT UNIQUE,
-  medio_pago_id INT REFERENCES medios_pago(id),
-  pago_id       INT,
-  usuario_id    INT REFERENCES usuarios(id),
-  mp_pago_id    TEXT,
-  creado_en     TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-ALTER TABLE fondo ADD COLUMN IF NOT EXISTS tarjeta TEXT;
-ALTER TABLE fondo ADD COLUMN IF NOT EXISTS detalle TEXT;
+DROP TABLE IF EXISTS fondo;
+ALTER TABLE medios_pago ADD COLUMN IF NOT EXISTS mp_cliente_id TEXT;
+ALTER TABLE medios_pago ADD COLUMN IF NOT EXISTS mp_tarjeta_id TEXT UNIQUE;
+ALTER TABLE medios_pago ADD COLUMN IF NOT EXISTS metodo TEXT;
+ALTER TABLE medios_pago ADD COLUMN IF NOT EXISTS emisor TEXT;
+ALTER TABLE medios_pago ADD COLUMN IF NOT EXISTS cvv_largo INT;
+UPDATE pagos SET medio_pago_id = NULL WHERE medio_pago_id IN (SELECT id FROM medios_pago WHERE mp_tarjeta_id IS NULL);
+DELETE FROM medios_pago WHERE mp_tarjeta_id IS NULL;
 
 CREATE TABLE IF NOT EXISTS suscripciones_push (
   id         SERIAL PRIMARY KEY,

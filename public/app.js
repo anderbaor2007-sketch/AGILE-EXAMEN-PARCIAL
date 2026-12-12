@@ -320,6 +320,7 @@ async function abrirMesGrafico(m) {
 $('gr-volver').onclick = () => { grMes = null; $('gr-nivel1').hidden = false; $('gr-nivel2').hidden = true; $('gr-volver').hidden = true; $('gr-titulo').textContent = 'Deudas por mes · último año'; };
 
 const MARCAS = { CREDITO: 'Crédito', DEBITO: 'Débito' };
+const NOMBRE_TARJETA = { CREDITO: 'tarjeta de crédito', DEBITO: 'tarjeta de débito' };
 function tarjetaMedio({ detalle, alias, referencia, activo = true }) {
   const clase = `${detalle ? detalle.toLowerCase() : ''}${activo ? '' : ' off'}`;
   return `<div class="mv-card mv-tarjeta ${clase}"><div class="mv-fila"><span class="mv-chip"></span><span>${detalle ? MARCAS[detalle] : 'Tarjeta'}</span></div><div class="mv-num">${referencia}</div><div class="mv-fila"><span>${esc(alias || 'Nombre de la tarjeta')}</span><span>Tarjeta</span></div></div>`;
@@ -327,16 +328,15 @@ function tarjetaMedio({ detalle, alias, referencia, activo = true }) {
 async function cargarMedios() {
   let d;
   try { d = await api('/api/medios-pago'); } catch { return; }
-  $('g-medios-f').innerHTML = d.medios.map((m) => `<div class="mv-item">${tarjetaMedio(m)}<div class="mv-pie"><span>${esc(m.texto.split(' · ')[0])}</span><button class="btn btn-claro btn-sm" data-borrar-medio="${m.id}">Eliminar</button></div></div>`).join('');
+  $('g-medios-f').innerHTML = d.medios.map((m) => `<div class="mv-item">${tarjetaMedio(m)}<div class="mv-pie"><span>${esc(NOMBRE_TARJETA[m.detalle])}</span><button class="btn btn-claro btn-sm" data-borrar-medio="${m.id}">Eliminar</button></div></div>`).join('');
   $('g-medios-v').hidden = d.medios.length > 0;
   $('g-medios-f').querySelectorAll('[data-borrar-medio]').forEach((b) => (b.onclick = () => {
     const m = d.medios.find((x) => String(x.id) === b.dataset.borrarMedio);
-    aviso('Eliminar tarjeta', `¿Eliminar la ${m.texto.split(' · ')[0].toLowerCase()} ${m.referencia} de ${m.alias}? El historial de pagos y del fondo se conserva.`, { texto: 'Sí, eliminar', cerrar: 'Cancelar', accion: async () => {
+    aviso('Eliminar tarjeta', `¿Eliminar la ${NOMBRE_TARJETA[m.detalle]} ${m.referencia} de ${m.alias}? También se quitará de Mercado Pago. El historial de pagos se conserva.`, { texto: 'Sí, eliminar', cerrar: 'Cancelar', accion: async () => {
       try { await enviarJson(`/api/medios-pago/${m.id}`, 'DELETE', {}); toast('Tarjeta eliminada.'); await cargarMedios(); }
       catch (e) { if (!e.sesion) aviso('Eliminar tarjeta', e.message); }
     } });
   }));
-  await cargarFondo();
 }
 
 const mesActualIso = () => fechaLima().slice(0, 7);
@@ -662,68 +662,58 @@ $('pagar-confirmar').onclick = async () => {
   } finally { b.disabled = false; }
 };
 
+let mpSdk = null; let ladrillo = null; let campoCvv = null; let mediosPago = [];
+const sdk = (clave) => (mpSdk = mpSdk || new MercadoPago(clave, { locale: 'es-PE' }));
 async function abrirDirecto(p) {
   let d;
-  try { d = await api('/api/fondo'); } catch (e) { if (!e.sesion) aviso('Pagar al proveedor', 'No fue posible consultar el saldo del fondo.'); return; }
-  pagoActual = p; $('directo-datos').innerHTML = datosPago(p);
-  const alcanza = d.saldo + 0.005 >= p.monto;
-  $('directo-nota').textContent = `Se pagará con el fondo de la tarjeta de la empresa. Saldo disponible: ${soles(d.saldo)}.${alcanza ? ` Saldo después del pago: ${soles(d.saldo - p.monto)}.` : ''}`;
-  $('directo-error').textContent = alcanza ? '' : 'Saldo insuficiente en el fondo. Pide al gerente que lo recargue o registra el pago con voucher.';
-  $('directo-confirmar').disabled = !alcanza; $('dlg-directo').showModal(); animarContadores($('directo-datos'));
+  try { d = await api('/api/medios-pago'); } catch (e) { if (!e.sesion) aviso('Pagar al proveedor', 'No fue posible consultar las tarjetas.'); return; }
+  if (!d.pasarela || typeof MercadoPago === 'undefined') return aviso('Pagar al proveedor', 'Mercado Pago aún no está configurado en el sistema. Mientras tanto puedes registrar el pago con voucher.');
+  if (!d.medios.length) return aviso('Pagar al proveedor', 'El gerente aún no registró la tarjeta de la empresa. Mientras tanto puedes registrar el pago con voucher.');
+  mediosPago = d.medios; pagoActual = p;
+  $('directo-datos').innerHTML = datosPago(p);
+  $('directo-medio').innerHTML = d.medios.map((m) => `<option value="${m.id}">${esc(m.texto)}</option>`).join('');
+  $('directo-nota').textContent = `Se cobrarán ${soles(p.monto)} a la tarjeta en Mercado Pago. Solo ingresa el CVV.`;
+  ['err-directo-medio', 'err-directo-cvv', 'directo-error'].forEach((x) => ($(x).textContent = ''));
+  $('directo-confirmar').disabled = false; $('directo-confirmar').textContent = `Pagar ${soles(p.monto)}`;
+  $('dlg-directo').showModal(); animarContadores($('directo-datos'));
+  campoCvv = sdk(d.clave).fields.create('securityCode', { placeholder: '•••' }).mount('directo-cvv');
 }
+$('dlg-directo').addEventListener('close', () => { if (campoCvv) { campoCvv.unmount(); campoCvv = null; } });
 $('directo-confirmar').onclick = async () => {
-  const b = $('directo-confirmar'); b.disabled = true; $('directo-error').textContent = '';
+  const b = $('directo-confirmar'); b.disabled = true; ['err-directo-cvv', 'directo-error'].forEach((x) => ($(x).textContent = ''));
+  const medio = mediosPago.find((m) => String(m.id) === $('directo-medio').value);
+  let token;
+  try { token = (await mpSdk.fields.createCardToken({ cardId: medio.tarjeta })).id; }
+  catch { b.disabled = false; $('err-directo-cvv').textContent = `Ingresa el CVV de ${medio.cvv} dígitos de la tarjeta`; return; }
   try {
-    const r = await enviarJson(`/api/pagos/${pagoActual.id}/pagar-directo`, 'POST', {});
+    const r = await enviarJson(`/api/pagos/${pagoActual.id}/pagar-directo`, 'POST', { medio_id: medio.id, token });
     $('dlg-directo').close();
-    aviso('Pago realizado', `La deuda «${r.concepto}» (${r.codigo}) se pagó por ${soles(r.monto)} con la tarjeta de la empresa.\nN.º de operación: ${r.transaccion}\nFecha y hora: ${fmtFecha(r.fecha_pago)} ${r.hora_pago}\nSaldo restante del fondo: ${soles(r.saldo)}`);
+    aviso('Pago realizado', `La deuda «${r.concepto}» (${r.codigo}) se pagó por ${soles(r.monto)} con la ${r.tarjeta.toLowerCase()}.\nN.º de operación de Mercado Pago: ${r.operacion}\nFecha y hora: ${fmtFecha(r.fecha_pago)} ${r.hora_pago}`);
     await refrescar();
-  } catch (e) { b.disabled = false; if (!e.sesion) $('directo-error').textContent = e.red || !e.status || e.status >= 500 ? 'La operación no se completó. La deuda sigue pendiente.' : e.message; }
+  } catch (e) { b.disabled = false; if (!e.sesion) $('directo-error').textContent = e.red || !e.status ? 'La operación no se completó. La deuda sigue pendiente.' : e.message; }
 };
 
-const MOVIMIENTO = { RECARGA: 'Recarga con tarjeta', PAGO: 'Pago a proveedor' };
-const ESTADO_MOV = { APROBADO: 'Aprobado', CREADO: 'En proceso', RECHAZADO: 'Rechazado', ERROR: 'No iniciado' };
-async function cargarFondo() {
+$('dlg-tarjeta').addEventListener('close', () => { if (ladrillo) { ladrillo.unmount(); ladrillo = null; } });
+$('medio-nuevo').onclick = async () => {
   let d;
-  try { d = await api('/api/fondo'); } catch { return; }
-  $('fondo-saldo').textContent = soles(d.saldo);
-  $('fondo-filas').innerHTML = d.movimientos.map((m) => `<tr><td>${fmtFecha(m.fecha.slice(0, 10))} ${m.fecha.slice(11)}</td><td>${MOVIMIENTO[m.tipo]}</td><td>${m.tipo === 'RECARGA' ? `${esc(m.tarjeta || '—')}${m.mp_pago_id ? ` · Op. Mercado Pago ${esc(m.mp_pago_id)}` : ''}` : `${esc(m.deuda || '—')} · ${esc(m.concepto || '')}`}</td><td class="der">${m.tipo === 'RECARGA' ? '+' : '−'} ${soles(m.monto)}</td><td>${ESTADO_MOV[m.estado] || esc(m.estado)}</td></tr>`).join('');
-  $('fondo-vacio').hidden = d.movimientos.length > 0;
-}
-let mpSdk = null; let ladrillo = null;
-const montoRecarga = () => { const t = $('recarga-monto').value.trim(); return /^\d+(\.\d{1,2})?$/.test(t) && Number(t) >= 1 && Number(t) <= 500000 ? Number(t) : null; };
-$('dlg-recarga').addEventListener('close', () => { if (ladrillo) { ladrillo.unmount(); ladrillo = null; } });
-$('recarga-monto').addEventListener('input', (e) => {
-  e.target.value = e.target.value.replace(/[^\d.]/g, ''); $('err-recarga-monto').textContent = '';
-  const n = montoRecarga(); if (n && ladrillo) ladrillo.update({ amount: n });
-});
-$('fondo-recargar').onclick = async () => {
-  let d;
-  try { d = await api('/api/fondo'); } catch (e) { if (!e.sesion) aviso('Recargar fondo', 'No fue posible consultar el fondo.'); return; }
-  if (!d.pasarela || typeof MercadoPago === 'undefined') return aviso('Recargar fondo', 'Mercado Pago aún no está configurado en el sistema.');
-  mpSdk = mpSdk || new MercadoPago(d.clave, { locale: 'es-PE' });
-  $('recarga-monto').value = ''; $('err-recarga-monto').textContent = ''; $('recarga-error').textContent = '';
-  $('dlg-recarga').showModal();
-  ladrillo = await mpSdk.bricks().create('cardPayment', 'recarga-brick', {
-    initialization: { amount: 1, ...(d.correo ? { payer: { email: d.correo } } : {}) },
-    customization: { paymentMethods: { minInstallments: 1, maxInstallments: 1, types: { excluded: ['prepaid-card'] } }, visual: { texts: { formSubmit: 'Recargar fondo' } } },
+  try { d = await api('/api/medios-pago'); } catch (e) { if (!e.sesion) aviso('Registrar tarjeta', 'No fue posible consultar las tarjetas.'); return; }
+  if (!d.pasarela || typeof MercadoPago === 'undefined') return aviso('Registrar tarjeta', 'Mercado Pago aún no está configurado en el sistema.');
+  $('tarjeta-error').textContent = ''; $('dlg-tarjeta').showModal();
+  ladrillo = await sdk(d.clave).bricks().create('cardPayment', 'tarjeta-brick', {
+    initialization: { amount: 1, payer: { email: d.correo } },
+    customization: { paymentMethods: { minInstallments: 1, maxInstallments: 1, types: { excluded: ['prepaid-card'] } }, visual: { texts: { formSubmit: 'Guardar tarjeta' } } },
     callbacks: {
       onReady: () => {},
       onError: (e) => console.error(e),
       onSubmit: (datos) => new Promise((ok, mal) => {
-        $('recarga-error').textContent = '';
-        const monto = montoRecarga();
-        if (!monto) { $('err-recarga-monto').textContent = 'Ingresa un monto entre S/ 1 y S/ 500 000 (máx. 2 decimales)'; return mal(); }
-        enviarJson('/api/fondo/recargar', 'POST', { ...datos, monto: String(monto) }).then((r) => {
-          ok(); $('dlg-recarga').close();
-          aviso('Recarga aprobada', `Se recargaron ${soles(r.monto)} al fondo con la ${r.tarjeta}.\nN.º de operación de Mercado Pago: ${r.operacion}\nSaldo disponible: ${soles(r.saldo)}`);
-          cargarMedios();
-        }).catch((e) => { if (!e.sesion) $('recarga-error').textContent = e.campos && e.campos.monto ? e.campos.monto : e.message || 'No fue posible recargar el fondo.'; mal(); });
+        $('tarjeta-error').textContent = '';
+        enviarJson('/api/medios-pago', 'POST', { token: datos.token }).then((m) => {
+          ok(); $('dlg-tarjeta').close(); toast(`Tarjeta ${m.referencia} registrada.`); cargarMedios();
+        }).catch((e) => { if (!e.sesion) $('tarjeta-error').textContent = e.message || 'No fue posible registrar la tarjeta.'; mal(); });
       }),
     },
   });
 };
-
 
 // ---------- HU-07: cambiar evidencia ----------
 function abrirCambiar(p) {

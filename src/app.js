@@ -24,11 +24,10 @@ const RUTAS = [
   ['PUT',  /^\/api\/pagos\/(?<id>\d+)\/evidencia$/,   'ASISTENTE', h.cambiarEvidencia], // HU-07
   ['GET',  /^\/api\/pagos\/(?<id>\d+)\/evidencias$/,  'GERENTE',   h.infoEvidencias],   // HU-03
   ['GET',  /^\/api\/evidencias\/(?<id>\d+)$/,         'GERENTE',   h.verArchivo],       // HU-03 (ver/descargar)
-  ['GET',  /^\/api\/medios-pago$/,                    'GERENTE',   g.listarMedios],
+  ['GET',  /^\/api\/medios-pago$/,                    null,        g.listarMedios],
+  ['POST', /^\/api\/medios-pago$/,                    'GERENTE',   g.crearMedio],
   ['DELETE', /^\/api\/medios-pago\/(?<id>\d+)$/,     'GERENTE',   g.eliminarMedio],
   ['POST', /^\/api\/pagos\/(?<id>\d+)\/pagar-directo$/,    'ASISTENTE', g.pagarDirecto],
-  ['GET',  /^\/api\/fondo$/,                          null,        g.verFondo],
-  ['POST', /^\/api\/fondo\/recargar$/,                 'GERENTE',   g.recargarFondo],
   ['GET',  /^\/api\/graficos\/anual$/,               'GERENTE',   g.graficoAnual],
   ['GET',  /^\/api\/graficos\/mes$/,                 'GERENTE',   g.graficoMes],
   ['POST', /^\/api\/reportes\/mensual$/,             'GERENTE',   g.enviarReporte],

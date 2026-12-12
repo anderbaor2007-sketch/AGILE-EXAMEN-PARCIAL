@@ -529,22 +529,32 @@ const levantarCorreo = async () => {
   return { recibidos, url: `http://127.0.0.1:${srv.address().port}/emails`, cerrar: () => srv.close() };
 };
 const levantarMp = async () => {
-  const mp = { pagos: [], auth: [], idem: [] };
-  const TARJETAS = {
-    'tok-debito': { status: 'approved', status_detail: 'accredited', payment_type_id: 'debit_card', card: { last_four_digits: '1881', cardholder: { name: 'CHARLES ESQUERRE' } } },
-    'tok-credito': { status: 'approved', status_detail: 'accredited', payment_type_id: 'credit_card', card: { last_four_digits: '4242', cardholder: { name: 'CHARLES ESQUERRE' } } },
-    'tok-cvv': { status: 'rejected', status_detail: 'cc_rejected_bad_filled_security_code', payment_type_id: 'debit_card', card: { last_four_digits: '1881' } },
+  const mp = { clientes: [], tarjetas: [], pagos: [], borradas: [], auth: [], idem: [] };
+  const TOKENS = {
+    'tok-debito': { id: 'card-1881', last_four_digits: '1881', cardholder: { name: 'CHARLES ESQUERRE' }, payment_method: { id: 'debvisa', payment_type_id: 'debit_card' }, issuer: { id: 1 }, security_code: { length: 3 } },
+    'tok-credito': { id: 'card-4242', last_four_digits: '4242', cardholder: { name: 'CHARLES ESQUERRE' }, payment_method: { id: 'visa', payment_type_id: 'credit_card' }, issuer: { id: 2 }, security_code: { length: 3 } },
+    'tok-prepago': { id: 'card-7777', last_four_digits: '7777', payment_method: { id: 'visa', payment_type_id: 'prepaid_card' } },
   };
   const srv = http.createServer((req, res) => {
     const t = []; req.on('data', (c) => t.push(c));
     req.on('end', () => {
+      const u = new URL(req.url, 'http://x');
+      const b = t.length ? JSON.parse(Buffer.concat(t).toString()) : {};
       const salida = (st, j) => { res.writeHead(st, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
-      mp.auth.push(req.headers.authorization); mp.idem.push(req.headers['x-idempotency-key']);
-      if (req.method !== 'POST' || req.url !== '/v1/payments') return salida(404, { message: 'not found' });
-      const b = JSON.parse(Buffer.concat(t).toString()); mp.pagos.push(b);
-      const r = TARJETAS[b.token];
-      if (!r) return salida(400, { message: 'invalid card token' });
-      return salida(201, { id: 900 + mp.pagos.length, currency_id: 'PEN', transaction_amount: b.transaction_amount, external_reference: b.external_reference, ...r });
+      mp.auth.push(req.headers.authorization);
+      if (req.method === 'GET' && u.pathname === '/v1/customers/search') return salida(200, { results: mp.clientes.filter((c) => c.email === u.searchParams.get('email')) });
+      if (req.method === 'POST' && u.pathname === '/v1/customers') { const c = { id: `cus-${mp.clientes.length + 1}`, email: b.email }; mp.clientes.push(c); return salida(201, c); }
+      let m = /^\/v1\/customers\/([^/]+)\/cards(?:\/([^/]+))?$/.exec(u.pathname);
+      if (m && req.method === 'POST') { const c = TOKENS[b.token]; if (!c) return salida(400, { message: 'invalid card token' }); mp.tarjetas.push({ cliente: m[1], ...c }); return salida(201, c); }
+      if (m && req.method === 'DELETE') { mp.borradas.push(`${m[1]}/${m[2]}`); return salida(200, {}); }
+      if (req.method === 'POST' && u.pathname === '/v1/payments') {
+        mp.idem.push(req.headers['x-idempotency-key']); mp.pagos.push(b);
+        const base = { id: 7000 + mp.pagos.length, currency_id: 'PEN', transaction_amount: b.transaction_amount };
+        if (b.token === 'cvv-malo') return salida(201, { ...base, status: 'rejected', status_detail: 'cc_rejected_bad_filled_security_code' });
+        if (b.token === 'cvv-roto') return salida(400, { message: 'invalid token' });
+        return salida(201, { ...base, status: 'approved', status_detail: 'accredited' });
+      }
+      return salida(404, { message: 'not found' });
     });
   });
   await new Promise((ok) => srv.listen(0, ok));
@@ -608,91 +618,82 @@ test('Req 1: reporte mensual en PDF (descarga, envío por correo y envío autom�
   } finally { correo.cerrar(); delete process.env.RESEND_API_KEY; delete process.env.REPORTE_CORREO; delete process.env.CORREO_API_URL; }
 });
 
-test('Req 2: fondo recargado con todos los datos de la tarjeta y pago de un clic solo a proveedores', async () => {
-  const prov = await insertar('R2 proveedor', 2, 250, mas(5));
+test('Req 2: tarjeta registrada una vez y cobro real en Mercado Pago por cada deuda de proveedor pidiendo solo el CVV', async () => {
+  await query("INSERT INTO medios_pago (tipo, detalle, alias, identificador) VALUES ('TARJETA', 'DEBITO', 'Antigua', '7578')");
+  await iniciarEsquema();
+  assert.equal((await query('SELECT count(*)::int AS n FROM medios_pago'))[0].n, 0);
+
+  const prov = await insertar('R2 proveedor', 2, 1, mas(5));
+  await query("UPDATE pagos SET razon_social = 'Vasos SAC' WHERE id = $1", [prov]);
   const serv = await insertar('R2 servicio', 1, 90, mas(5));
   const url = (id) => `/api/pagos/${id}/pagar-directo`;
-  const tarjeta = (token, extra = {}) => ({ token, payment_method_id: 'visa', issuer_id: '1', installments: 1, payer: { email: 'empresa@prueba.pe', identification: { type: 'DNI', number: '12345678' } }, ...extra });
-  const recargar = (monto, token = 'tok-debito', quien = gerente) => pedir(quien, 'POST', '/api/fondo/recargar', { monto, ...tarjeta(token) });
-  const fondo = async (quien = gerente) => (await pedir(quien, 'GET', '/api/fondo')).json;
+  const registrar = (token, quien = gerente) => pedir(quien, 'POST', '/api/medios-pago', { token });
+  const medios = async (quien = gerente) => (await pedir(quien, 'GET', '/api/medios-pago')).json;
   const estadoPago = async (id) => (await query('SELECT estado, metodo_pago, metodo_detalle, medio_pago_id, transaccion_id, pagado_por, fecha_pago, comentario FROM pagos WHERE id = $1', [id]))[0];
 
-  assert.equal((await pedir(asistente, 'GET', '/api/medios-pago')).status, 403);
-  assert.equal((await pedir(gerente, 'POST', '/api/medios-pago', { detalle: 'CREDITO', alias: 'Visa', identificador: '4242' })).status, 404);
-  assert.equal((await fondo()).saldo, 0); assert.equal((await fondo()).pasarela, false);
-  assert.deepEqual(await fondo(asistente), { saldo: 0 });
-  assert.equal((await recargar('20')).status, 503);
-  assert.match((await pedir(asistente, 'POST', url(prov), {})).json.error, /Saldo insuficiente/);
+  assert.equal((await medios()).pasarela, false);
+  assert.equal((await registrar('tok-debito')).status, 503);
+  assert.equal((await pedir(asistente, 'POST', url(prov), { medio_id: 1, token: 'cvv' })).status, 503);
 
   const mp = await levantarMp();
   Object.assign(process.env, { MP_ACCESS_TOKEN: 'APP_USR-token', MP_PUBLIC_KEY: 'APP_USR-publica', MP_API_URL: mp.url, MP_CORREO_EMPRESA: 'empresa@prueba.pe' });
   try {
-    const f0 = await fondo();
-    assert.equal(f0.pasarela, true); assert.equal(f0.clave, 'APP_USR-publica'); assert.equal(f0.correo, 'empresa@prueba.pe');
-    assert.equal((await recargar('20', 'tok-debito', asistente)).status, 403);
-    for (const m of ['0', '-5', '1.234', 'abc', '600000']) assert.ok((await recargar(m)).json.campos.monto, m);
-    assert.equal((await pedir(gerente, 'POST', '/api/fondo/recargar', { monto: '20' })).status, 400);
-    assert.equal(mp.pagos.length, 0);
+    const m0 = await medios(asistente);
+    assert.equal(m0.pasarela, true); assert.equal(m0.clave, 'APP_USR-publica'); assert.deepEqual(m0.medios, []);
+    assert.equal((await registrar('tok-debito', asistente)).status, 403);
+    assert.equal((await registrar('')).status, 400);
+    assert.equal((await registrar('tok-roto')).status, 502);
+    const pre = await registrar('tok-prepago');
+    assert.equal(pre.status, 400); assert.deepEqual(mp.borradas, ['cus-1/card-7777']);
 
-    const cvv = await recargar('300', 'tok-cvv');
-    assert.equal(cvv.status, 402); assert.match(cvv.json.error, /CVV/);
-    assert.equal((await fondo()).saldo, 0);
-    assert.equal((await recargar('300', 'tok-roto')).status, 502);
+    const deb = await registrar('tok-debito');
+    assert.equal(deb.status, 201); assert.equal(deb.json.referencia, '•••• 1881'); assert.equal(deb.json.detalle, 'DEBITO'); assert.equal(deb.json.tarjeta, 'card-1881'); assert.equal(deb.json.alias, 'CHARLES ESQUERRE');
+    assert.equal(mp.clientes.length, 1); assert.equal(mp.clientes[0].email, 'empresa@prueba.pe');
+    assert.equal((await registrar('tok-debito')).status, 200);
+    assert.equal((await registrar('tok-credito')).status, 201);
+    assert.equal(mp.clientes.length, 1);
+    assert.equal((await medios(asistente)).medios.length, 2);
+    assert.ok(!JSON.stringify(await query('SELECT * FROM medios_pago')).includes('tok-'));
 
-    const r1 = await recargar('300');
-    assert.equal(r1.status, 200); assert.equal(r1.json.estado, 'APROBADO'); assert.equal(r1.json.saldo, 300); assert.equal(r1.json.tarjeta, 'Tarjeta de débito •••• 1881');
-    const enviado = mp.pagos[mp.pagos.length - 1];
-    assert.equal(mp.auth[0], 'Bearer APP_USR-token'); assert.ok(mp.idem[mp.idem.length - 1].startsWith('REC-'));
-    assert.equal(enviado.transaction_amount, 300); assert.equal(enviado.installments, 1); assert.equal(enviado.token, 'tok-debito'); assert.equal(enviado.binary_mode, true);
-    assert.deepEqual(enviado.payer, { email: 'empresa@prueba.pe', identification: { type: 'DNI', number: '12345678' } });
-    assert.ok(!JSON.stringify(await query('SELECT * FROM fondo')).includes('tok-debito'));
-
-    const medios = (await pedir(gerente, 'GET', '/api/medios-pago')).json.medios;
-    assert.equal(medios.length, 1); assert.equal(medios[0].referencia, '•••• 1881'); assert.equal(medios[0].detalle, 'DEBITO'); assert.equal(medios[0].alias, 'CHARLES ESQUERRE');
-    assert.equal((await recargar('10')).json.saldo, 310);
-    assert.equal((await pedir(gerente, 'GET', '/api/medios-pago')).json.medios.length, 1);
-    assert.equal((await recargar('10', 'tok-credito')).json.saldo, 320);
-    assert.equal((await pedir(gerente, 'GET', '/api/medios-pago')).json.medios.length, 2);
-
-    assert.equal((await pedir(gerente, 'POST', url(prov), {})).status, 403);
-    assert.equal((await pedir(asistente, 'POST', url(serv), {})).status, 409);
-    assert.equal((await pedir(asistente, 'POST', url(999999), {})).status, 404);
+    assert.equal((await pedir(gerente, 'POST', url(prov), { medio_id: deb.json.id, token: 'cvv' })).status, 403);
+    assert.ok((await pedir(asistente, 'POST', url(prov), { medio_id: deb.json.id })).json.campos.cvv);
+    assert.ok((await pedir(asistente, 'POST', url(prov), { medio_id: 99999, token: 'cvv' })).json.campos.medio_id);
+    assert.equal((await pedir(asistente, 'POST', url(serv), { medio_id: deb.json.id, token: 'cvv' })).status, 409);
+    assert.equal((await pedir(asistente, 'POST', url(999999), { medio_id: deb.json.id, token: 'cvv' })).status, 404);
     const cong = await insertar('R2 congelado', 2, 10, mas(5));
     await query('UPDATE pagos SET congelado = true WHERE id = $1', [cong]);
-    assert.equal((await pedir(asistente, 'POST', url(cong), {})).status, 409);
+    assert.equal((await pedir(asistente, 'POST', url(cong), { medio_id: deb.json.id, token: 'cvv' })).status, 409);
+    assert.equal(mp.pagos.length, 0);
 
-    const pago = await pedir(asistente, 'POST', url(prov), {});
-    assert.equal(pago.status, 200); assert.equal(pago.json.saldo, 70); assert.match(pago.json.transaccion, /^FONDO-\d{5}$/);
+    const malo = await pedir(asistente, 'POST', url(prov), { medio_id: deb.json.id, token: 'cvv-malo' });
+    assert.equal(malo.status, 402); assert.match(malo.json.error, /CVV/); assert.equal((await estadoPago(prov)).estado, 'PENDIENTE');
+    assert.equal((await pedir(asistente, 'POST', url(prov), { medio_id: deb.json.id, token: 'cvv-roto' })).status, 502);
+    assert.equal((await estadoPago(prov)).estado, 'PENDIENTE');
+
+    const ok = await pedir(asistente, 'POST', url(prov), { medio_id: deb.json.id, token: 'cvv-1' });
+    assert.equal(ok.status, 200); assert.equal(ok.json.tarjeta, 'Tarjeta de débito •••• 1881');
+    const enviado = mp.pagos[mp.pagos.length - 1];
+    assert.equal(enviado.transaction_amount, 1); assert.equal(enviado.token, 'cvv-1'); assert.equal(enviado.installments, 1); assert.equal(enviado.payment_method_id, 'debvisa'); assert.equal(enviado.issuer_id, 1);
+    assert.deepEqual(enviado.payer, { type: 'customer', id: 'cus-1' }); assert.equal(enviado.binary_mode, true);
+    assert.match(enviado.description, /^PAG-\d{4} · R2 proveedor · Vasos SAC$/); assert.match(mp.idem[mp.idem.length - 1], /^PAG-\d{4}-/);
     const fila = await estadoPago(prov);
-    assert.equal(fila.estado, 'PAGADO'); assert.equal(fila.fecha_pago, hoy()); assert.equal(fila.metodo_pago, 'TARJETA'); assert.equal(fila.metodo_detalle, 'CREDITO');
-    assert.equal(fila.transaccion_id, pago.json.transaccion); assert.ok(fila.pagado_por); assert.match(fila.comentario, /Tarjeta de crédito •••• 4242/);
-    assert.equal((await pedir(asistente, 'POST', url(prov), {})).status, 409);
+    assert.equal(fila.estado, 'PAGADO'); assert.equal(fila.fecha_pago, hoy()); assert.equal(fila.metodo_pago, 'TARJETA'); assert.equal(fila.metodo_detalle, 'DEBITO');
+    assert.equal(fila.transaccion_id, `MP-${ok.json.operacion}`); assert.equal(fila.medio_pago_id, deb.json.id); assert.ok(fila.pagado_por); assert.match(fila.comentario, /Mercado Pago \(operación \d+\)/);
+    assert.equal((await pedir(asistente, 'POST', url(prov), { medio_id: deb.json.id, token: 'cvv-2' })).status, 409);
     assert.ok(!(await pedir(asistente, 'GET', '/api/pagos')).json.pagos.some((p) => p.id === prov));
 
-    const caro = await insertar('R2 proveedor caro', 2, 80, mas(6));
-    const sin = await pedir(asistente, 'POST', url(caro), {});
-    assert.equal(sin.status, 409); assert.match(sin.json.error, /Saldo insuficiente/); assert.equal((await estadoPago(caro)).estado, 'PENDIENTE');
-
-    const a = await insertar('R2 a la vez 1', 2, 40, mas(6)); const b = await insertar('R2 a la vez 2', 2, 40, mas(6));
-    const dobles = await Promise.all([pedir(asistente, 'POST', url(a), {}), pedir(asistente, 'POST', url(b), {})]);
+    const medio = await insertar('R2 medio sol', 2, 0.5, mas(6));
+    const dobles = await Promise.all([pedir(asistente, 'POST', url(medio), { medio_id: deb.json.id, token: 'cvv-3' }), pedir(asistente, 'POST', url(medio), { medio_id: deb.json.id, token: 'cvv-4' })]);
     assert.deepEqual(dobles.map((x) => x.status).sort(), [200, 409]);
-    assert.equal((await fondo()).saldo, 30);
+    assert.equal(mp.pagos.filter((x) => x.transaction_amount === 0.5).length, 1);
 
-    const credito = (await pedir(gerente, 'GET', '/api/medios-pago')).json.medios.find((m) => m.detalle === 'CREDITO');
-    assert.equal((await pedir(asistente, 'DELETE', `/api/medios-pago/${credito.id}`, {})).status, 403);
-    assert.equal((await pedir(gerente, 'DELETE', `/api/medios-pago/${credito.id}`, {})).status, 200);
-    assert.equal((await pedir(gerente, 'DELETE', `/api/medios-pago/${credito.id}`, {})).status, 404);
-    assert.equal((await pedir(gerente, 'GET', '/api/medios-pago')).json.medios.length, 1);
-    assert.equal((await estadoPago(prov)).estado, 'PAGADO'); assert.equal((await estadoPago(prov)).medio_pago_id, null);
-    const ultimo = await insertar('R2 tras eliminar', 2, 30, mas(6));
-    const tras = await pedir(asistente, 'POST', url(ultimo), {});
-    assert.equal(tras.status, 200); assert.equal(tras.json.saldo, 0); assert.equal(tras.json.tarjeta, 'Tarjeta de crédito •••• 4242');
-
-    const movs = (await fondo()).movimientos;
-    assert.equal(movs.filter((m) => m.tipo === 'PAGO').length, 3);
-    assert.equal(movs.filter((m) => m.tipo === 'RECARGA' && m.estado === 'APROBADO').length, 3);
-    assert.ok(movs.some((m) => m.tipo === 'RECARGA' && m.estado === 'RECHAZADO'));
-    assert.ok(movs.some((m) => m.tipo === 'PAGO' && m.deuda && m.concepto === 'R2 proveedor' && m.tarjeta === 'Tarjeta de crédito •••• 4242'));
+    assert.equal((await pedir(asistente, 'DELETE', `/api/medios-pago/${deb.json.id}`, {})).status, 403);
+    assert.equal((await pedir(gerente, 'DELETE', `/api/medios-pago/${deb.json.id}`, {})).status, 200);
+    assert.ok(mp.borradas.includes('cus-1/card-1881'));
+    assert.equal((await pedir(gerente, 'DELETE', `/api/medios-pago/${deb.json.id}`, {})).status, 404);
+    assert.equal((await medios()).medios.length, 1);
+    const tras = await estadoPago(prov);
+    assert.equal(tras.estado, 'PAGADO'); assert.equal(tras.medio_pago_id, null); assert.equal(tras.transaccion_id, `MP-${ok.json.operacion}`);
   } finally { mp.cerrar(); for (const k of ['MP_ACCESS_TOKEN', 'MP_PUBLIC_KEY', 'MP_API_URL', 'MP_CORREO_EMPRESA']) delete process.env[k]; }
 
   const vouchers = await crear({ concepto: 'R2 con voucher', categoria_id: 2, fecha_vencimiento: mas(3) });

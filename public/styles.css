@@ -345,9 +345,8 @@ img, svg, iframe { max-width: 100%; }
 @keyframes crecer-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .rep-fila { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 4px 20px 6px; }
 .rep-fila label { margin: 0; font-size: .8rem; font-weight: 700; color: var(--navy-2); }
-#g-fondo .rep-fila { justify-content: space-between; align-items: center; }
-#g-fondo .kpi { padding: 8px 4px; }
-#recarga-brick { min-height: 120px; }
+#tarjeta-brick { min-height: 120px; }
+.campo-seguro { height: 44px; margin-top: 6px; padding: 10px 12px; border: 1.5px solid #d8ddda; border-radius: 10px; background: #f7f8f8; max-width: 160px; }
 .rep-fila input { display: block; margin-top: 6px; padding: 10px 12px; border: 1.5px solid #d8ddda; border-radius: 10px; font: inherit; background: #f7f8f8; }
 .rep-fila a.btn { text-decoration: none; display: inline-block; }
 #g-reporte .aviso-chico { padding: 0 20px 6px; }
